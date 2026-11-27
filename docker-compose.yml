@@ -1,20 +1,5 @@
 # Use an .env file for developer-specific values (POSTGRES_PASSWORD, HERE_Maps_API_Key, GRAFANA_PASSWORD, etc.)
 services:
-  # Compatibility stubs for Visual Studio launch profile that reference the
-  # legacy dotted service names. These are placed on the `visualstudio`
-  # profile so they are not started by default by plain `docker-compose up`.
-  sophiehr.api:
-    image: ${DOCKER_REGISTRY-}sophiehr_api
-    build:
-      context: .
-      dockerfile: SophieHR.Api/Dockerfile
-    profiles:
-      - visualstudio
-
-  sophiehr.db:
-    image: postgres:18
-    profiles:
-      - visualstudio
   sophiehr-ui:
     container_name: sophiehr-ui
     image: ${DOCKER_REGISTRY-}sophiehr_ui
@@ -56,9 +41,12 @@ services:
       - "80"
     mem_limit: 2g
     depends_on:
-      - sophiehr-db
-      - elasticsearch
-      - redis_cache
+      sophiehr-db:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      redis_cache:
+        condition: service_healthy
     networks:
       frontend:
         aliases:
@@ -67,7 +55,7 @@ services:
         aliases:
           - sophiehr.api
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:80/ || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:80/health/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

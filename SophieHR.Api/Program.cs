@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Prometheus;
 using Scalar.AspNetCore;
 using Serilog;
@@ -178,6 +179,7 @@ builder.Services.AddStackExchangeRedisCache(options =>
 });
 
 builder.Services.AddResponseCaching();
+builder.Services.AddHealthChecks();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails(options =>
@@ -223,6 +225,23 @@ app.UseResponseCompression();
 
 app.UseExceptionHandler();
 
+app.MapControllers();
+app.MapGet("/health/ready", async (HealthCheckService healthCheckService, CancellationToken cancellationToken) =>
+{
+    var report = await healthCheckService.CheckHealthAsync(cancellationToken);
+    var statusCode = report.Status == HealthStatus.Unhealthy
+        ? StatusCodes.Status503ServiceUnavailable
+        : StatusCodes.Status200OK;
+
+    return Results.Text(report.Status.ToString(), statusCode: statusCode);
+})
+    .AllowAnonymous()
+    .WithName("ReadinessCheck")
+    .WithSummary("Check API readiness")
+    .WithDescription("Runs the registered health checks and returns the aggregate readiness status.")
+    .Produces<string>(StatusCodes.Status200OK, "text/plain")
+    .Produces<string>(StatusCodes.Status503ServiceUnavailable, "text/plain");
+
 if (app.Environment.IsDevelopment())
 {
     if (builder.Configuration.GetValue<bool>("ReseedDummyData"))
@@ -232,13 +251,10 @@ if (app.Environment.IsDevelopment())
             Log.Information("Reseeding the database");
             var services = scope.ServiceProvider;
             var context = services.GetRequiredService<ApplicationDbContext>();
-            await context.Database.EnsureCreatedAsync();
+            await context.Database.MigrateAsync();
             await DataSeeder.Initialize(services);
         }
     }
-    // Map controllers first so the OpenAPI generator can discover endpoints
-    app.MapControllers();
-
     var openApiEndpoint = app.MapOpenApi(); // maps to /openapi/v1.json
     openApiEndpoint?.AllowAnonymous();
 
