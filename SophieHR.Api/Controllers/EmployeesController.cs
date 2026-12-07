@@ -2,6 +2,8 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Distributed;
+using SophieHR.Api.Extensions;
 using SophieHR.Api.Interfaces;
 using SophieHR.Api.Models;
 using SophieHR.Api.Models.DTOs.Employee;
@@ -17,15 +19,26 @@ namespace SophieHR.Api.Controllers
     [Authorize(Policy = "CompanyManagement")]
     public class EmployeesController : ControllerBase
     {
+        private static readonly IReadOnlyDictionary<string, int> RoleHierarchy = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Admin"] = 4,
+            ["CompanyAdmin"] = 3,
+            ["HRManager"] = 2,
+            ["Manager"] = 1,
+            ["User"] = 0
+        };
+
         private readonly IEmployeeService _context;
         private readonly ILogger<EmployeesController> _logger;
         private readonly IJobTitleService _jobTitleService;
+        private readonly IDistributedCache _cache;
 
-        public EmployeesController(IEmployeeService context, ILogger<EmployeesController> logger, IJobTitleService jobTitleService)
+        public EmployeesController(IEmployeeService context, ILogger<EmployeesController> logger, IJobTitleService jobTitleService, IDistributedCache cache)
         {
             _context = context;
             _logger = logger;
             _jobTitleService = jobTitleService;
+            _cache = cache;
         }
 
         // GET: api/Employees
@@ -35,7 +48,19 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<IEnumerable<EmployeeListDto>>> GetEmployeesForCompanyId(Guid companyId)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetEmployeesForCompanyId)} getting employees for company {companyId}");
-            var employeeList = await _context.GetEmployeesForCompanyId(companyId);
+
+            var cacheKey = $"employees-for-{companyId}";
+            var cacheOptions = new DistributedCacheEntryOptions()
+                .SetAbsoluteExpiration(TimeSpan.FromMinutes(5))
+                .SetSlidingExpiration(TimeSpan.FromMinutes(2));
+
+            var employeeList = await _cache.GetOrSetAsync(cacheKey, async () => {
+                _logger.LogInformation($"Cache miss. Fetching data for key: {cacheKey} from database.");
+                return await _context.GetEmployeesForCompanyId(companyId);
+            }, cacheOptions);
+
+
+            //var employeeList = await _context.GetEmployeesForCompanyId(companyId);
 
             return Ok(employeeList);
         }
@@ -68,7 +93,16 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<IEnumerable<EmployeeListDto>>> GetEmployeesForManager(Guid managerId)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetEmployeesForManager)} Getting employees for manager id {managerId}");
-            var employees = await _context.GetEmployeesForManager(managerId);
+
+            var cacheKey = $"employees-for-{managerId}";
+            var cacheOptions = new DistributedCacheEntryOptions()
+                .SetAbsoluteExpiration(TimeSpan.FromMinutes(5))
+                .SetSlidingExpiration(TimeSpan.FromMinutes(2));
+
+            var employees = await _cache.GetOrSetAsync(cacheKey, async () => {
+                _logger.LogInformation($"Cache miss. Fetching data for key: {cacheKey} from database.");
+                return await _context.GetEmployeesForManager(managerId);
+            }, cacheOptions);
 
             return Ok(employees);
         }
@@ -136,57 +170,73 @@ namespace SophieHR.Api.Controllers
         [Authorize(Roles = "Admin, Manager, CompanyAdmin, HRManager")]
         [HttpPost("create-employee")]
         [ProducesResponseType(StatusCodes.Status201Created), ProducesResponseType(StatusCodes.Status400BadRequest), Produces(typeof(EmployeeDetailDto))]
-        public async Task<ActionResult<EmployeeDetailDto>> CreateEmployee(EmployeeCreateDto employeeDto, string role = "User")
+        public async Task<ActionResult<EmployeeDetailDto>> CreateEmployee([FromBody] EmployeeCreateDto employeeDto, [FromQuery] string role = "User")
         {
-            _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(CreateEmployee)} creating employee {employeeDto}");
-            EmployeeDetailDto manager = null;
-            
-            if (role.ToLower() == "user" && !(User.IsInRole("Manager") || User.IsInRole("CompanyAdmin")))
+            _logger.LogInformation("{Controller} creating employee account", nameof(EmployeesController));
+
+            if (!RoleHierarchy.TryGetValue(role?.Trim() ?? string.Empty, out var targetRoleRank))
             {
-                if (string.IsNullOrEmpty(employeeDto.ManagerId) || !Guid.TryParse(employeeDto.ManagerId, out var managerGuid))
+                return BadRequest(new ProblemDetails
                 {
-                    ModelState.AddModelError(employeeDto.ManagerId, "You need to supply a manager id");
-                    return Problem(detail: "Invalid Request", statusCode: StatusCodes.Status400BadRequest, extensions: new Dictionary<string, object> { { "errors", ModelState } });
+                    Title = "Invalid role",
+                    Detail = "The requested role is not supported.",
+                    Status = StatusCodes.Status400BadRequest
+                });
+            }
+
+            var creatorRoleRank = RoleHierarchy
+                .Where(x => User.IsInRole(x.Key))
+                .Select(x => x.Value)
+                .DefaultIfEmpty(-1)
+                .Max();
+
+            if (targetRoleRank >= creatorRoleRank)
+            {
+                return Forbid();
+            }
+
+            var canonicalRole = RoleHierarchy.Single(x => x.Value == targetRoleRank &&
+                string.Equals(x.Key, role.Trim(), StringComparison.OrdinalIgnoreCase)).Key;
+
+            if (creatorRoleRank == RoleHierarchy["Manager"])
+            {
+                if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var managerId))
+                {
+                    return Forbid();
                 }
-                else
+
+                employeeDto.ManagerId = managerId.ToString();
+            }
+            else if (targetRoleRank == RoleHierarchy["User"] && !User.IsInRole("CompanyAdmin"))
+            {
+                if (!Guid.TryParse(employeeDto.ManagerId, out var managerId))
                 {
-                    manager = await _context.GetEmployeeById(managerGuid, User);
+                    ModelState.AddModelError(nameof(employeeDto.ManagerId), "A valid manager ID is required.");
+                    return ValidationProblem(ModelState);
                 }
             }
 
-            if (User.IsInRole("Manager"))
-            {
-                // Default manager to current user:
-                //var username = User.FindFirstValue(ClaimTypes.Name);
-                //manager = await _context.GetEmployeeByUsername(username);
-                //employeeDto.ManagerId = manager.Id.ToString();
-                role = "User"; // Managers can't create other managers...
-            }
-            if (User.IsInRole("CompanyAdmin") && role.ToLower() == "admin")
-            {
-                ModelState.AddModelError(role, "You do not have the permission to create this type of user");
-                //return Problem(detail: "Permissions Error", statusCode: StatusCodes.Status400BadRequest, extensions: new Dictionary<string, object> { { "errors", ModelState } });
-                return Problem(
-                    detail: "Model validation failed", 
-                    statusCode: StatusCodes.Status400BadRequest, 
-                    extensions: new Dictionary<string, object> { { "errors", ModelState } });
-            }
-            if (User.IsInRole("HRManager") && new[] { "admin", "companyadmin", "hrmanager" }.Any(c => role.Contains(c.ToLower())))
-            {
-                ModelState.AddModelError(role, "You do not have the permission to create this type of user");
-                return Problem(detail: "Permissions Error", statusCode: StatusCodes.Status400BadRequest, extensions: new Dictionary<string, object> { { "errors", ModelState } });
-            }
             try
             {
-                var employee = await _context.CreateEmployee(employeeDto, manager, role);
-
-                return CreatedAtAction("GetEmployee", new { id = employee.Id }, employee);
-
-                //return Ok(employee);
+                var employee = await _context.CreateEmployee(employeeDto, canonicalRole);
+                await _cache.RefreshAsync($"employees-for-{employee.CompanyId}");
+                await _cache.RefreshAsync($"employees-for-{employee.ManagerId}");
+                return CreatedAtAction(nameof(GetEmployee), new { id = employee.Id }, employee);
+            }
+            catch (ArgumentException ex)
+            {
+                _logger.LogWarning(ex, "Employee account creation was rejected by validation");
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "Unable to create employee account",
+                    Detail = ex.Message,
+                    Status = StatusCodes.Status400BadRequest
+                });
             }
             catch (Exception ex)
             {
-                return StatusCode(500, ex.Message);
+                _logger.LogError(ex, "Failed to create employee account");
+                return Problem(statusCode: StatusCodes.Status500InternalServerError, detail: "Unable to create the employee account.");
             }
         }
 
@@ -197,7 +247,11 @@ namespace SophieHR.Api.Controllers
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(DeleteEmployee)} deleting employee {id}");
 
+            var employee = await _context.GetEmployeeById(id, User);
             await _context.DeleteEmployee(id);
+
+            await _cache.RefreshAsync($"employees-for-{employee.CompanyId}"); // Refresh the cache for the company employees list
+            await _cache.RefreshAsync($"employees-for-{employee.ManagerId}"); // Refresh the cache for the manager employees list
 
             return NoContent();
         }
@@ -205,10 +259,21 @@ namespace SophieHR.Api.Controllers
         [HttpGet("GetTitles")]
         [Produces(typeof(List<string>))]
         [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Any, NoStore = false)]
-        public ActionResult<List<string>> GetTitles()
+        public async Task<ActionResult<List<string>>> GetTitles()
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetTitles)} getting titles");
-            return Ok(_context.GetTitles());
+
+            var cacheKey = $"titles";
+            var cacheOptions = new DistributedCacheEntryOptions()
+                .SetAbsoluteExpiration(TimeSpan.FromMinutes(5))
+                .SetSlidingExpiration(TimeSpan.FromMinutes(2));
+
+            var titles = await _cache.GetOrSetAsync(cacheKey, async () => {
+                _logger.LogInformation($"Cache miss. Fetching data for key: {cacheKey} from database.");
+                return _context.GetTitles();
+            }, cacheOptions);
+
+            return Ok(titles);
         }
 
         [HttpGet("job-title-autocomplete")]

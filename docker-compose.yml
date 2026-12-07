@@ -1,23 +1,23 @@
 # Use an .env file for developer-specific values (POSTGRES_PASSWORD, HERE_Maps_API_Key, GRAFANA_PASSWORD, etc.)
 services:
-  sophiehr-ui:
-    container_name: sophiehr-ui
-    image: ${DOCKER_REGISTRY-}sophiehr_ui
-    build:
-      context: ../sophieHR-angular-material
-      dockerfile: dockerfile
-    restart: unless-stopped
-    ports:
-      - "4200:80"
-    depends_on:
-      - sophiehr-api
-    mem_limit: 256m
-    mem_reservation: 128m
-    memswap_limit: 256m
-    cpus: "0.5"
-    cpuset: "1"
-    networks:
-      - frontend
+  # sophiehr-ui:
+  #   container_name: sophiehr-ui
+  #   image: ${DOCKER_REGISTRY-}sophiehr_ui
+  #   build:
+  #     context: ../sophieHR-angular-material
+  #     dockerfile: dockerfile
+  #   restart: unless-stopped
+  #   ports:
+  #     - "4200:80"
+  #   depends_on:
+  #     - sophiehr-api
+  #   mem_limit: 256m
+  #   mem_reservation: 128m
+  #   memswap_limit: 256m
+  #   cpus: "0.5"
+  #   cpuset: "1"
+  #   networks:
+  #     - frontend
 
   sophiehr-api:
     image: ${DOCKER_REGISTRY-}sophiehr_api

@@ -139,25 +139,27 @@ namespace SophieHR.Api.Data
             _logger.LogInformation("Creating some departments for the companies");
             var company1 = context.Companies.AsNoTrackingWithIdentityResolution().OrderBy(x => x.Id).First();
             var company2 = context.Companies.AsNoTrackingWithIdentityResolution().OrderBy(x => x.Id).Skip(1).First();
-            await context.Departments.AddRangeAsync(
-                new Department
+
+            var requiredDepartments = new[]
+            {
+                (company1.Id, "Sales"),
+                (company1.Id, "IT"),
+                (company2.Id, "Marketing"),
+                (company2.Id, "IT")
+            };
+
+            foreach (var (companyId, name) in requiredDepartments)
+            {
+                if (!await context.Departments.AnyAsync(x => x.CompanyId == companyId && x.Name == name))
                 {
-                    CompanyId = company1.Id,
-                    Name = "Sales"
-                }, new Department
-                {
-                    CompanyId = company1.Id,
-                    Name = "IT"
-                }, new Department
-                {
-                    CompanyId = company2.Id,
-                    Name = "Marketing"
-                }, new Department
-                {
-                    CompanyId = company2.Id,
-                    Name = "IT"
+                    await context.Departments.AddAsync(new Department
+                    {
+                        CompanyId = companyId,
+                        Name = name
+                    });
                 }
-                );
+            }
+
             await context.SaveChangesAsync();
 
             if (!context.Employees.Where(x => x.FirstName != "HR" && x.JobTitle != "Head of Human Resources").Any())

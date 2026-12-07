@@ -20,7 +20,7 @@ namespace SophieHR.Api.Interfaces
 
         Task<EmployeeDetailDto> UpdateEmployee(EmployeeDetailDto employeeDto);
 
-        Task<EmployeeDetailDto> CreateEmployee(EmployeeCreateDto employeeDto, EmployeeDetailDto? manager = null, string role = "User");
+        Task<EmployeeDetailDto> CreateEmployee(EmployeeCreateDto employeeDto, string role = "User");
 
         Task DeleteEmployee(Guid employeeId);
 

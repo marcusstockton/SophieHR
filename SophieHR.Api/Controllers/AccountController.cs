@@ -6,8 +6,11 @@ using Serilog;
 using SophieHR.Api.Data;
 using SophieHR.Api.Models;
 using SophieHR.Api.Models.DTOs.Employee;
+using SophieHR.Api.Models.DTOs.User;
 using SophieHR.Api.Services;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using ApiExplorerSettingsAttribute = Microsoft.AspNetCore.Mvc.ApiExplorerSettingsAttribute;
 
 namespace SophieHR.Api.Controllers
@@ -41,12 +44,9 @@ namespace SophieHR.Api.Controllers
         {
 
             Log.Information($"{nameof(AccountController)} > {nameof(GetToken)} Finding user with username {userLogins.UserName}");
-            var Token = new UserTokens();
             var user = await _userManager.FindByNameAsync(userLogins.UserName);
-            if (user == null)
+            if (user == null || !await _userManager.CheckPasswordAsync(user, userLogins.Password))
             {
-                _logger.LogWarning("{nameof} Someone is trying to log in with an account that doesn't exist: {username}", nameof(AccountController), userLogins.UserName);
-
                 var pd = new ProblemDetails
                 {
                     Title = "Invalid Username or password",
@@ -57,40 +57,18 @@ namespace SophieHR.Api.Controllers
 
                 return new JsonResult(pd) { StatusCode = pd.Status };
             }
-            _logger.LogInformation($"User found...getting roles.");
+
             var roles = await _userManager.GetRolesAsync(user);
-            if (!await _userManager.CheckPasswordAsync(user, userLogins.Password))
+            if (roles.Count == 0)
             {
-                var pd = new ProblemDetails
-                {
-                    Title = "Invalid Username or password",
-                    Detail = "Invalid Username or password",
-                    Status = StatusCodes.Status401Unauthorized,
-                    Instance = HttpContext.Request.Path
-                };
-
-                return new JsonResult(pd) { StatusCode = pd.Status };
+                return Unauthorized();
             }
 
-            _logger.LogInformation($"{nameof(AccountController)} User authentication passed. Generating JWT Payload...");
-            var userExtra = await _context.Employees
-                .Where(x => x.Id == user.Id)
-                .Select(x => new { x.CompanyId, x.DepartmentId })
-                .FirstOrDefaultAsync();
+            var token = await CreateTokenResponseAsync(user, roles[0]);
+            await _context.SaveChangesAsync();
 
-            Token = JwtHelpers.JwtHelpers.GenTokenkey(new UserTokens()
-            {
-                Email = user.Email,
-                UserName = user.UserName,
-                Id = user.Id,
-                Role = roles.First(),
-                CompanyId = userExtra?.CompanyId,
-                DepartmentId = userExtra?.DepartmentId
-            }, jwtSettings);
-
-
-            _logger.LogInformation($"{nameof(AccountController)} Payload generated for {Token.UserName}...returning.");
-            return Ok(Token);
+            _logger.LogInformation("{Controller} Generated access and refresh tokens for {UserName}", nameof(AccountController), token.UserName);
+            return Ok(token);
 
         }
 
@@ -149,15 +127,8 @@ namespace SophieHR.Api.Controllers
                     return new JsonResult(pd) { StatusCode = pd.Status };
                 }
 
-                // Generate token including the role. Admin users won't have a CompanyId.
-                var token = JwtHelpers.JwtHelpers.GenTokenkey(new UserTokens()
-                {
-                    Email = user.Email,
-                    UserName = user.UserName,
-                    Id = user.Id,
-                    Role = "Admin",
-                    CompanyId = null
-                }, jwtSettings);
+                var token = await CreateTokenResponseAsync(user, "Admin");
+                await _context.SaveChangesAsync();
 
                 await _emailSender.SendEmailAsync(user.Email, "New User Registered", 
                     "You have had a user registered with this email address. Gratz!");
@@ -177,6 +148,77 @@ namespace SophieHR.Api.Controllers
                 return new JsonResult(pd) { StatusCode = pd.Status };
             }
 
+        }
+
+        [HttpPost("refresh")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(UserTokens), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request)
+        {
+            var tokenHash = HashRefreshToken(request.RefreshToken);
+            var storedToken = await _context.RefreshTokens.SingleOrDefaultAsync(x => x.TokenHash == tokenHash);
+            if (storedToken == null)
+            {
+                return Unauthorized();
+            }
+
+            if (storedToken.RevokedAtUtc.HasValue)
+            {
+                await RevokeTokenFamilyAsync(storedToken.FamilyId);
+                return Unauthorized();
+            }
+
+            var now = DateTime.UtcNow;
+            if (storedToken.ExpiresAtUtc <= now)
+            {
+                return Unauthorized();
+            }
+
+            var user = await _userManager.FindByIdAsync(storedToken.UserId.ToString());
+            if (user == null)
+            {
+                return Unauthorized();
+            }
+
+            var roles = await _userManager.GetRolesAsync(user);
+            if (roles.Count == 0)
+            {
+                return Unauthorized();
+            }
+
+            var response = await CreateTokenResponseAsync(user, roles[0], storedToken.FamilyId);
+            storedToken.RevokedAtUtc = now;
+            storedToken.ReplacedByTokenHash = HashRefreshToken(response.RefreshToken);
+            storedToken.ConcurrencyStamp = Guid.NewGuid();
+
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _context.ChangeTracker.Clear();
+                await RevokeTokenFamilyAsync(storedToken.FamilyId);
+                return Unauthorized();
+            }
+
+            return Ok(response);
+        }
+
+        [HttpPost("revoke")]
+        [AllowAnonymous]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        public async Task<IActionResult> Revoke([FromBody] RefreshTokenRequest request)
+        {
+            var tokenHash = HashRefreshToken(request.RefreshToken);
+            var storedToken = await _context.RefreshTokens.SingleOrDefaultAsync(x => x.TokenHash == tokenHash);
+            if (storedToken != null)
+            {
+                await RevokeTokenFamilyAsync(storedToken.FamilyId);
+            }
+
+            return NoContent();
         }
 
         /// <summary>
@@ -268,6 +310,58 @@ namespace SophieHR.Api.Controllers
             var companyAdmins = await _userManager.GetUsersInRoleAsync("CompanyAdmin");
 
             return Ok(companyAdmins.Select(x => x.UserName).ToList());
+        }
+
+        private async Task<UserTokens> CreateTokenResponseAsync(ApplicationUser user, string role, Guid? familyId = null)
+        {
+            var userExtra = await _context.Employees
+                .Where(x => x.Id == user.Id)
+                .Select(x => new { x.CompanyId, x.DepartmentId })
+                .FirstOrDefaultAsync();
+
+            var response = JwtHelpers.JwtHelpers.GenTokenkey(new UserTokens
+            {
+                Email = user.Email,
+                UserName = user.UserName,
+                Id = user.Id,
+                Role = role,
+                CompanyId = userExtra?.CompanyId,
+                DepartmentId = userExtra?.DepartmentId
+            }, jwtSettings);
+
+            var rawRefreshToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+            var now = DateTime.UtcNow;
+            var refreshToken = new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                FamilyId = familyId ?? Guid.NewGuid(),
+                TokenHash = HashRefreshToken(rawRefreshToken),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddDays(jwtSettings.RefreshTokenLifetimeDays),
+                ConcurrencyStamp = Guid.NewGuid()
+            };
+
+            _context.RefreshTokens.Add(refreshToken);
+            response.RefreshToken = rawRefreshToken;
+            response.RefreshTokenExpiresAt = refreshToken.ExpiresAtUtc;
+            return response;
+        }
+
+        private async Task RevokeTokenFamilyAsync(Guid familyId)
+        {
+            var now = DateTime.UtcNow;
+            var concurrencyStamp = Guid.NewGuid();
+            await _context.RefreshTokens
+                .Where(x => x.FamilyId == familyId && x.RevokedAtUtc == null)
+                .ExecuteUpdateAsync(updates => updates
+                    .SetProperty(x => x.RevokedAtUtc, now)
+                    .SetProperty(x => x.ConcurrencyStamp, concurrencyStamp));
+        }
+
+        private static string HashRefreshToken(string refreshToken)
+        {
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
         }
     }
 }
