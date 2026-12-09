@@ -405,6 +405,21 @@ namespace SophieHR.Api.Migrations
                     b.ToTable("CompanyConfigs");
                 });
 
+            modelBuilder.Entity("DepartmentManagers", b =>
+                {
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ManagerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("DepartmentId", "ManagerId");
+
+                    b.HasIndex("ManagerId");
+
+                    b.ToTable("DepartmentManagers");
+                });
+
             modelBuilder.Entity("SophieHR.Api.Models.Department", b =>
                 {
                     b.Property<Guid>("Id")
@@ -730,6 +745,21 @@ namespace SophieHR.Api.Migrations
                     b.Navigation("Company");
                 });
 
+            modelBuilder.Entity("DepartmentManagers", b =>
+                {
+                    b.HasOne("SophieHR.Api.Models.Department", null)
+                        .WithMany("Managers")
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SophieHR.Api.Models.Employee", null)
+                        .WithMany("ManagedDepartments")
+                        .HasForeignKey("ManagerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SophieHR.Api.Models.Department", b =>
                 {
                     b.HasOne("SophieHR.Api.Models.Company", "Company")
@@ -739,6 +769,8 @@ namespace SophieHR.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Company");
+
+                    b.Navigation("Managers");
                 });
 
             modelBuilder.Entity("SophieHR.Api.Models.EmployeeAvatar", b =>
@@ -792,6 +824,8 @@ namespace SophieHR.Api.Migrations
                     b.Navigation("Department");
 
                     b.Navigation("Manager");
+
+                    b.Navigation("ManagedDepartments");
                 });
 
             modelBuilder.Entity("SophieHR.Api.Models.Company", b =>

@@ -225,6 +225,34 @@ namespace SophieHR.Api.Data
                     throw;
                 }
             }
+
+            if (!await context.Departments.AnyAsync(department => department.Managers.Any()))
+            {
+                var managerIds = (await _userManager.GetUsersInRoleAsync("Manager"))
+                    .Select(user => user.Id)
+                    .ToList();
+                var managers = await context.Employees
+                    .Where(employee => managerIds.Contains(employee.Id) && employee.DepartmentId.HasValue)
+                    .ToListAsync();
+                var departmentIds = managers
+                    .Select(manager => manager.DepartmentId.GetValueOrDefault())
+                    .Distinct()
+                    .ToList();
+                var departments = await context.Departments
+                    .Where(department => departmentIds.Contains(department.Id))
+                    .ToDictionaryAsync(department => department.Id);
+
+                foreach (var manager in managers)
+                {
+                    if (departments.TryGetValue(manager.DepartmentId.GetValueOrDefault(), out var department)
+                        && department.CompanyId == manager.CompanyId)
+                    {
+                        department.Managers.Add(manager);
+                    }
+                }
+
+                await context.SaveChangesAsync();
+            }
         }
 
         private static async Task<List<Employee>> CreateUsers(ApplicationDbContext context, ILogger<DataSeeder> _logger, Company company1, Department company1deptIT, List<byte[]> demoImages, List<Employee> comp1deptITEmployeeManagers)

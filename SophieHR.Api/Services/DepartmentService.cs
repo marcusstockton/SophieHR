@@ -27,6 +27,7 @@ namespace SophieHR.Api.Services
                 throw new BadHttpRequestException("A Department with this name already exists!");
             }
 
+            department.Managers = await GetManagersForCompany(department.CompanyId, department.Managers.Select(x => x.Id));
             _context.Departments.Add(department);
             await _context.SaveChangesAsync();
             return department;
@@ -44,28 +45,62 @@ namespace SophieHR.Api.Services
 
         public async Task<Department> GetDepartmentById(Guid departmentId)
         {
-            return await _context.Departments.FindAsync(departmentId);
+            return await _context.Departments
+                .Include(x => x.Company)
+                .Include(x => x.Managers)
+                .SingleOrDefaultAsync(x => x.Id == departmentId);
         }
 
         public async Task<ICollection<Department>> GetDepartmentsForCompanyId(Guid companyId)
         {
-            return await _context.Departments.Where(x => x.CompanyId == companyId).ToListAsync();
+            return await _context.Departments
+                .Include(x => x.Managers)
+                .Where(x => x.CompanyId == companyId)
+                .ToListAsync();
         }
 
         public async Task<Department> UpdateDepartment(Guid id, Department departmentDetail)
         {
-            _context.Entry(departmentDetail).State = EntityState.Modified;
+            var department = await _context.Departments
+                .Include(x => x.Managers)
+                .SingleOrDefaultAsync(x => x.Id == id);
+            if (department == null)
+            {
+                throw new BadHttpRequestException("Department not found");
+            }
 
             try
             {
+                department.Name = departmentDetail.Name;
+                department.CompanyId = departmentDetail.CompanyId;
+                department.Managers = await GetManagersForCompany(department.CompanyId, departmentDetail.Managers.Select(x => x.Id));
                 await _context.SaveChangesAsync();
-                return departmentDetail;
+                return department;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error updating department");
                 throw;
             }
+        }
+
+        private async Task<List<Employee>> GetManagersForCompany(Guid companyId, IEnumerable<Guid> managerIds)
+        {
+            var ids = managerIds.Distinct().ToList();
+            if (ids.Count == 0)
+            {
+                return new List<Employee>();
+            }
+
+            var managers = await _context.Employees
+                .Where(x => ids.Contains(x.Id) && x.CompanyId == companyId)
+                .ToListAsync();
+            if (managers.Count != ids.Count)
+            {
+                throw new BadHttpRequestException("Each department manager must be an employee of the department's company");
+            }
+
+            return managers;
         }
     }
 }

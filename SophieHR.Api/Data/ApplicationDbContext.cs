@@ -94,6 +94,17 @@ namespace SophieHR.Api.Data
                 b.Property(x => x.CompanyId).IsRequired();
                 b.Property(x => x.Name).IsRequired().HasMaxLength(100);
                 b.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(x => x.Managers)
+                    .WithMany(x => x.ManagedDepartments)
+                    .UsingEntity<Dictionary<string, object>>(
+                        "DepartmentManagers",
+                        right => right.HasOne<Employee>().WithMany().HasForeignKey("ManagerId").OnDelete(DeleteBehavior.Cascade),
+                        left => left.HasOne<Department>().WithMany().HasForeignKey("DepartmentId").OnDelete(DeleteBehavior.Cascade),
+                        join =>
+                        {
+                            join.HasKey("DepartmentId", "ManagerId");
+                            join.ToTable("DepartmentManagers");
+                        });
                 b.HasIndex(nameof(Department.Id), nameof(Department.Name));
                 b.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique();
             });

@@ -33,7 +33,8 @@ namespace SophieHR.Api.Controllers
             {
                 Id = d.Id,
                 Name = d.Name,
-                CompanyId = companyId
+                CompanyId = companyId,
+                ManagerIds = d.Managers.Select(x => x.Id).ToList()
             }).ToList();
 
             return Ok(results);
@@ -60,7 +61,8 @@ namespace SophieHR.Api.Controllers
             {
                 Id = department.Id,
                 Name = department.Name,
-                CompanyId = department.Company.Id
+                CompanyId = department.CompanyId,
+                ManagerIds = department.Managers.Select(x => x.Id).ToList()
             };
 
             return Ok(results);
@@ -84,6 +86,7 @@ namespace SophieHR.Api.Controllers
                 Id = departmentDetail.Id,
                 Name = departmentDetail.Name,
                 CompanyId = departmentDetail.CompanyId,
+                Managers = departmentDetail.ManagerIds?.Select(managerId => new Employee { Id = managerId }).ToList() ?? new List<Employee>()
             };
 
             await _context.UpdateDepartment(id, department);
@@ -102,7 +105,8 @@ namespace SophieHR.Api.Controllers
             var department = new Department
             {
                 Name = departmentCreateDto.Name,
-                CompanyId = departmentCreateDto.CompanyId
+                CompanyId = departmentCreateDto.CompanyId,
+                Managers = departmentCreateDto.ManagerIds?.Select(managerId => new Employee { Id = managerId }).ToList() ?? new List<Employee>()
             };
             await _context.CreateDepartment(department);
 
@@ -110,7 +114,8 @@ namespace SophieHR.Api.Controllers
             {
                 Id = department.Id,
                 Name = department.Name,
-                CompanyId = department.CompanyId
+                CompanyId = department.CompanyId,
+                ManagerIds = department.Managers.Select(x => x.Id).ToList()
             };
             return CreatedAtAction(nameof(GetDepartment), new { id = department.Id }, dept);
         }
