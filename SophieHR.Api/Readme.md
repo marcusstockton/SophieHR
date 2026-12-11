@@ -2,8 +2,7 @@
 
 ## Notes
 
-- Uses Redis caching (currently only in `CompanyController`).
-- HERE Maps API is currently used for postcode/address lookups. HERE Maps appears to have introduced changes to its pricing/payment platform, so this may need replacing in the future.
+- Uses Redis caching.
 - The application uses PostgreSQL.
 - PostgreSQL runs in Docker during development.
 - Entity Framework Core migrations are managed from the `SophieHR.Api` project.
@@ -17,9 +16,9 @@
 ## TODO
 
 - [ ] Replace all DTOs with Records.
-- [x] Remove AutoMapper — manual mapping is currently preferred.
-- [x] Swap SQL Server for PostgreSQL.
 - [ ] Investigate replacing HERE Maps for postcode/address lookups.
+- [ ] Wire in leave request approval - user requests, manager approves. user request is already in place
+- [ ] New page in Manager view to show calendar with approved and pending leave requests
 
 ---
 
