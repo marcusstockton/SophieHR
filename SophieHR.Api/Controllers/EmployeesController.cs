@@ -221,6 +221,7 @@ namespace SophieHR.Api.Controllers
                 var employee = await _context.CreateEmployee(employeeDto, canonicalRole);
                 await _cache.RefreshAsync($"employees-for-{employee.CompanyId}");
                 await _cache.RefreshAsync($"employees-for-{employee.ManagerId}");
+                await _cache.RefreshAsync($"employee_count_{employee.CompanyId}"); 
                 return CreatedAtAction(nameof(GetEmployee), new { id = employee.Id }, employee);
             }
             catch (ArgumentException ex)
