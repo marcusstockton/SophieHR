@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -78,7 +79,7 @@ namespace SophieHR.UnitTests.Services
                 new Mock<IdentityErrorDescriber>().Object,
                 new Mock<ILogger<RoleManager<IdentityRole<Guid>>>>().Object);
 
-            _service = new EmployeeService(_context, _userManagerMock.Object, _roleManagerMock.Object, _loggerMock.Object);
+            _service = new EmployeeService(_context, _userManagerMock.Object, _roleManagerMock.Object, _loggerMock.Object, CreateTestConfiguration());
         }
 
         [TestMethod]
@@ -118,11 +119,11 @@ namespace SophieHR.UnitTests.Services
                 CompanyId = _companyId1,
             };
 
-            _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), "P@55w0rd1")).ReturnsAsync(IdentityResult.Success);
+            _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>())).ReturnsAsync(IdentityResult.Success);
             _userManagerMock.Setup(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), "Manager")).ReturnsAsync(IdentityResult.Success);
             _roleManagerMock.Setup(x => x.FindByNameAsync("Manager")).ReturnsAsync(new IdentityRole<Guid> { Name = "Manager" });
 
-            _service = new EmployeeService(_context, _userManagerMock.Object, _roleManagerMock.Object, _loggerMock.Object);
+            _service = new EmployeeService(_context, _userManagerMock.Object, _roleManagerMock.Object, _loggerMock.Object, CreateTestConfiguration());
             // Act
             var result = await _service.CreateEmployee(employeeDto, "Manager");
 
@@ -130,6 +131,13 @@ namespace SophieHR.UnitTests.Services
             Assert.IsNotNull(result);
             Assert.AreEqual("test2@test.com", result.WorkEmailAddress);
         }
+
+        private static IConfiguration CreateTestConfiguration() => new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["EmployeeAccounts:InitialPassword"] = "TestOnly-Password-123!"
+            })
+            .Build();
 
         [TestMethod]
         public async Task DeleteEmployee_StateUnderTest_ExpectedBehavior()

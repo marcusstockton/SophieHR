@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SophieHR.Api.Data;
+using SophieHR.Api.Interfaces;
 using SophieHR.Api.Models;
 using SophieHR.Api.Models.DTOs.Notes;
 
@@ -13,16 +14,23 @@ namespace SophieHR.Api.Controllers
     public class NotesController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
+        private readonly ICompanyAccessService _companyAccess;
 
-        public NotesController(ApplicationDbContext context)
+        public NotesController(ApplicationDbContext context, ICompanyAccessService companyAccess)
         {
             _context = context;
+            _companyAccess = companyAccess;
         }
 
         // GET: api/Notes
         [HttpGet("get-notes-for-employee/{employeeId}"), Produces(typeof(IEnumerable<NoteDetailDto>))]
         public async Task<ActionResult<IEnumerable<NoteDetailDto>>> GetNotesForEmployee(Guid employeeId)
         {
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, employeeId))
+            {
+                return Forbid();
+            }
+
             var notes = await _context.Notes.Where(x => x.EmployeeId == employeeId).ToListAsync();
             if(notes == null || !notes.Any())
             {
@@ -47,6 +55,11 @@ namespace SophieHR.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetNote(Guid id)
         {
+            if (!await _companyAccess.CanAccessNoteAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var note = await _context.Notes.FindAsync(id);
 
             if (note == null)
@@ -78,7 +91,11 @@ namespace SophieHR.Api.Controllers
             {
                 //return BadRequest();
                 return Problem(statusCode: StatusCodes.Status404NotFound);
-
+            }
+            if (!await _companyAccess.CanAccessNoteAsync(User, id)
+                || !await _companyAccess.CanAccessEmployeeAsync(User, noteDto.EmployeeId))
+            {
+                return Forbid();
             }
 
             var note = new Note
@@ -122,6 +139,11 @@ namespace SophieHR.Api.Controllers
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<NoteDetailDto>> PostNotes([FromBody] NoteCreateDto noteInput, [FromRoute] Guid employeeId)
         {
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, employeeId))
+            {
+                return Forbid();
+            }
+
             var employee = await _context.Employees.FindAsync(employeeId);
             if(employee is null)
             {
@@ -151,6 +173,11 @@ namespace SophieHR.Api.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteNotes(Guid id)
         {
+            if (!await _companyAccess.CanAccessNoteAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var notes = await _context.Notes.FindAsync(id);
             if (notes == null)
             {

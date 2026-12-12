@@ -26,11 +26,16 @@ services:
       dockerfile: SophieHR.Api/Dockerfile
     restart: unless-stopped
     environment:
-      HERE_Maps_API_Key: ${HERE_Maps_API_Key}
-      # Provide a sane default connection string that points at the local postgres service
-      # If you set ConnectionStrings__DefaultConnection in a .env file it will override this.
-      ConnectionStrings__DefaultConnection: ${ConnectionStrings__DefaultConnection:-Host=sophiehr-db;Port=5432;Database=SophieHR;Username=postgres;Password=${POSTGRES_PASSWORD}}
-      # Wait-for list can be overridden. Default checks postgres, elasticsearch, redis
+      ConnectionStrings__DefaultConnection: ${ConnectionStrings__DefaultConnection:?Set a local database connection string in .env}
+      JsonWebTokenKeys__IssuerSigningKey: ${JsonWebTokenKeys__IssuerSigningKey:?Set a private JWT signing key in .env}
+      EmployeeAccounts__InitialPassword: ${EmployeeAccounts__InitialPassword:?Set an initial employee password in .env}
+      SeededUsersPassword: ${SeededUsersPassword:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp4dev}
+      SMTP_PORT: ${SMTP_PORT:-25}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@localhost}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
       WAIT_FOR: "${WAIT_FOR:-sophiehr-db:5432 elasticsearch:9200 redis_cache:6379}"
       TIMEOUT: ${WAIT_TIMEOUT:-60}
     ports:
@@ -66,7 +71,7 @@ services:
     environment:
       POSTGRES_DB: SophieHR
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "5433:5432"
     mem_limit: 2g
@@ -171,7 +176,7 @@ services:
     cpus: "0.5"
     cpuset: "1"
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
       - GF_USERS_ALLOW_SIGN_UP=false
     networks:
       - monitoring

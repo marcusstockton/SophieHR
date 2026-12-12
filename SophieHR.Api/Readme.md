@@ -206,13 +206,13 @@ Host: localhost
 Port: 5433
 Database: SophieHR
 Username: postgres
-Password: P@55w0rd123
+Password: configured locally (not stored in source)23
 ```
 
 Example connection string:
 
 ```text
-Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=P@55w0rd123
+Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23
 ```
 
 ### From another Docker container
@@ -224,13 +224,13 @@ Host=sophiehr.db
 Port=5432
 Database=SophieHR
 Username=postgres
-Password=P@55w0rd123
+Password=configured locally (not stored in source)23
 ```
 
 Example:
 
 ```text
-Host=sophiehr.db;Port=5432;Database=SophieHR;Username=postgres;Password=P@55w0rd123
+Host=sophiehr.db;Port=5432;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23
 ```
 
 ### Important
@@ -525,7 +525,7 @@ Useful when the application configuration is pointing somewhere else:
 
 ```powershell
 dotnet ef database update `
-    --connection "Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=P@55w0rd123"
+    --connection "Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23"
 ```
 
 ---
@@ -623,7 +623,7 @@ The factory should use a connection string that is accessible from the machine r
 For example, when running EF commands from Windows:
 
 ```text
-Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=P@55w0rd123
+Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23
 ```
 
 Do not use the Docker service name:
@@ -651,7 +651,7 @@ Host=sophiehr.db;Port=5432
 Example:
 
 ```text
-Host=sophiehr.db;Port=5432;Database=SophieHR;Username=postgres;Password=P@55w0rd123
+Host=sophiehr.db;Port=5432;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23
 ```
 
 This is normally supplied by Docker Compose:
@@ -674,7 +674,7 @@ Host=localhost;Port=5433
 Example:
 
 ```text
-Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=P@55w0rd123
+Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23
 ```
 
 The Docker port mapping is:
@@ -1178,13 +1178,13 @@ docker compose exec sophiehr.db psql -U postgres -d SophieHR
 ### Host machine
 
 ```text
-Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=P@55w0rd123
+Host=localhost;Port=5433;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23
 ```
 
 ### Docker
 
 ```text
-Host=sophiehr.db;Port=5432;Database=SophieHR;Username=postgres;Password=P@55w0rd123
+Host=sophiehr.db;Port=5432;Database=SophieHR;Username=postgres;Password=configured locally (not stored in source)23
 ```
 
 ---

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using SophieHR.Api.Data;
+using SophieHR.Api.Interfaces;
 using SophieHR.Api.Models;
 using SophieHR.Api.Models.DTOs.Employee;
 using SophieHR.Api.Models.DTOs.User;
@@ -26,8 +27,9 @@ namespace SophieHR.Api.Controllers
         private readonly IEmailSender _emailSender;
         private readonly ILogger<AccountController> _logger;
         private readonly IWebHostEnvironment _environment;
+        private readonly ICompanyAccessService _companyAccess;
 
-        public AccountController(JwtSettings jwtSettings, UserManager<ApplicationUser> userManager, ApplicationDbContext context, IEmailSender emailSender, ILogger<AccountController> logger, IWebHostEnvironment environment)
+        public AccountController(JwtSettings jwtSettings, UserManager<ApplicationUser> userManager, ApplicationDbContext context, IEmailSender emailSender, ILogger<AccountController> logger, IWebHostEnvironment environment, ICompanyAccessService companyAccess)
         {
             this.jwtSettings = jwtSettings;
             _userManager = userManager;
@@ -35,6 +37,7 @@ namespace SophieHR.Api.Controllers
             _emailSender = emailSender;
             _logger = logger;
             _environment = environment;
+            _companyAccess = companyAccess;
         }
 
         [HttpPost]
@@ -231,19 +234,16 @@ namespace SophieHR.Api.Controllers
         public async Task<IActionResult> GetListAsync()
         {
             var query = _context.Employees.AsNoTracking().AsQueryable();
-            if (User.IsInRole("Manager"))
+            if (User.IsInRole("Manager") && !_companyAccess.IsGlobalAdmin(User))
             {
-                // Only retrieve employees the manager can access:
+                var managerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                var companyId = await _companyAccess.GetUserCompanyIdAsync(User);
+                if (!Guid.TryParse(managerId, out var parsedManagerId) || !companyId.HasValue)
+                {
+                    return Forbid();
+                }
 
-                var user1 = _userManager.GetUserId(User);
-
-                var us3 = User.FindFirst(ClaimTypes.NameIdentifier).Value;
-                var sw1 = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-                var use = await _userManager.FindByEmailAsync(User.Identity.Name);
-
-                var managerId = _userManager.GetUserId(User);
-                query = query.Where(x => x.Manager != null && x.Manager.Id == Guid.Parse(managerId));
+                query = query.Where(x => x.ManagerId == parsedManagerId && x.CompanyId == companyId.Value);
             }
             var results = await query.Select(x => new EmployeeListDto
             {
