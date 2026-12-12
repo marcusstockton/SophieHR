@@ -3,31 +3,40 @@
 on:
   push:
   pull_request:
- 
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
- 
     runs-on: ubuntu-latest
     steps:
-      - name: 🛠️ Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: ⚙️ Setup .NET 11 SDK
+      - name: Setup .NET 11 SDK
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.x
 
-      - name: 📦 Restore API Dependencies
-        run: dotnet restore ./SophieHR.Api/SophieHR.Api.csproj
+      - name: Build and run tests
+        run: >-
+          dotnet test ./SophieHR.UnitTests/SophieHR.UnitTests.csproj
+          --configuration Release
+          --verbosity normal
+          --logger "trx;LogFileName=unit-tests.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory TestResults
 
-      - name: 🏗️ Build API Project
-        run: dotnet build ./SophieHR.Api/SophieHR.Api.csproj --no-restore
-
-      - name: 📦 Restore Test Dependencies
-        run: dotnet restore ./SophieHR.UnitTests/SophieHR.UnitTests.csproj
-      
-      - name: 🏗️ Build Test Project
-        run: dotnet build ./SophieHR.UnitTests/SophieHR.UnitTests.csproj --no-restore
-
-      - name: ✅ Run Tests
-        run: dotnet test ./SophieHR.UnitTests/SophieHR.UnitTests.csproj --no-build --verbosity detailed
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.run_id }}
+          path: TestResults/
+          if-no-files-found: warn
+          retention-days: 14
