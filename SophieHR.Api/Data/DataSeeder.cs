@@ -1,4 +1,4 @@
-﻿using Bogus;
+using Bogus;
 using Bogus.Extensions.UnitedKingdom;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -16,11 +16,17 @@ namespace SophieHR.Api.Data
                 var _roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
                 var _userManager = serviceProvider.GetRequiredService<UserManager<ApplicationUser>>();
                 var _logger = serviceProvider.GetRequiredService<ILogger<DataSeeder>>();
-                await SeedDBAsync(context, _roleManager, _userManager, _logger);
+                var seededUsersPassword = serviceProvider.GetRequiredService<IConfiguration>()["SeededUsersPassword"];
+                if (string.IsNullOrWhiteSpace(seededUsersPassword))
+                {
+                    throw new InvalidOperationException("SeededUsersPassword must be configured before seeding demo accounts.");
+                }
+
+                await SeedDBAsync(context, _roleManager, _userManager, _logger, seededUsersPassword);
             }
         }
 
-        public static async Task SeedDBAsync(ApplicationDbContext context, RoleManager<IdentityRole<Guid>> _roleManager, UserManager<ApplicationUser> _userManager, ILogger<DataSeeder> _logger)
+        public static async Task SeedDBAsync(ApplicationDbContext context, RoleManager<IdentityRole<Guid>> _roleManager, UserManager<ApplicationUser> _userManager, ILogger<DataSeeder> _logger, string seededUsersPassword)
         {
             if (!context.Roles.Any())
             {
@@ -42,7 +48,7 @@ namespace SophieHR.Api.Data
                     FirstName = "Marcus",
                     LastName = "Stockton"
                 };
-                await _userManager.CreateAsync(adminUser, "P@55w0rd1");
+                await _userManager.CreateAsync(adminUser, seededUsersPassword);
                 await _userManager.AddToRoleAsync(adminUser, "Admin");
             }
 
@@ -129,7 +135,7 @@ namespace SophieHR.Api.Data
                         NormalizedEmail = $"HR@{Regex.Replace(company.Name.Replace(" ", ""), "[^A-Za-z0-9 -]", "")}.biz".ToUpper(),
                     };
 
-                    await _userManager.CreateAsync(companyAdmin, "P@55w0rd1");
+                    await _userManager.CreateAsync(companyAdmin, seededUsersPassword);
                     await _userManager.AddToRoleAsync(companyAdmin, "CompanyAdmin");
                     await context.SaveChangesAsync();
                 }
@@ -199,23 +205,23 @@ namespace SophieHR.Api.Data
 
                     foreach (var user in comp1deptITEmployeeManagers)
                     {
-                        await _userManager.AddPasswordAsync(user, "P@55w0rd1");
+                        await _userManager.AddPasswordAsync(user, seededUsersPassword);
                         await _userManager.AddToRoleAsync(user, "Manager");
                     }
                     foreach (var user in comp1deptITEmployeeUsers)
                     {
-                        await _userManager.AddPasswordAsync(user, "P@55w0rd1");
+                        await _userManager.AddPasswordAsync(user, seededUsersPassword);
                         await _userManager.AddToRoleAsync(user, "User");
                     }
 
                     foreach (var user in comp1deptSalesEmployeeManagers)
                     {
-                        await _userManager.AddPasswordAsync(user, "P@55w0rd1");
+                        await _userManager.AddPasswordAsync(user, seededUsersPassword);
                         await _userManager.AddToRoleAsync(user, "Manager");
                     }
                     foreach (var user in comp1deptSalesEmployeeUsers)
                     {
-                        await _userManager.AddPasswordAsync(user, "P@55w0rd1");
+                        await _userManager.AddPasswordAsync(user, seededUsersPassword);
                         await _userManager.AddToRoleAsync(user, "User");
                     }
                 }

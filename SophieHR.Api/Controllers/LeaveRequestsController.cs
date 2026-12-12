@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SophieHR.Api.Data;
+using SophieHR.Api.Interfaces;
 using SophieHR.Api.Models;
 using SophieHR.Api.Models.DTOs.LeaveRequest;
 
@@ -11,10 +12,12 @@ namespace SophieHR.Api.Controllers
     public class LeaveRequestsController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
+        private readonly ICompanyAccessService _companyAccess;
 
-        public LeaveRequestsController(ApplicationDbContext context)
+        public LeaveRequestsController(ApplicationDbContext context, ICompanyAccessService companyAccess)
         {
             _context = context;
+            _companyAccess = companyAccess;
         }
 
         [HttpGet("GetLeaveTypes")]
@@ -32,6 +35,11 @@ namespace SophieHR.Api.Controllers
         [HttpGet("GetLeaveRequestsForEmployee/{employeeId}")]
         public async Task<ActionResult<IEnumerable<LeaveRequest>>> GetLeaveRequestsForEmployee(Guid employeeId)
         {
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, employeeId))
+            {
+                return Forbid();
+            }
+
             var results = await _context.LeaveRequests.Where(x => x.EmployeeId == employeeId).ToListAsync();
             return Ok(results);
         }
@@ -40,6 +48,11 @@ namespace SophieHR.Api.Controllers
         [HttpGet("{id}")]
         public async Task<ActionResult<LeaveRequest>> GetLeaveRequest(Guid id)
         {
+            if (!await _companyAccess.CanAccessLeaveRequestAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var leaveRequest = await _context.LeaveRequests.FindAsync(id);
 
             if (leaveRequest == null)
@@ -64,7 +77,11 @@ namespace SophieHR.Api.Controllers
             {
                 //return BadRequest();
                 return Problem(statusCode: StatusCodes.Status400BadRequest);
-
+            }
+            if (!await _companyAccess.CanAccessLeaveRequestAsync(User, id)
+                || !await _companyAccess.CanAccessEmployeeAsync(User, leaveRequest.EmployeeId))
+            {
+                return Forbid();
             }
 
             _context.Entry(leaveRequest).State = EntityState.Modified;
@@ -94,6 +111,11 @@ namespace SophieHR.Api.Controllers
         [HttpPost]
         public async Task<ActionResult<LeaveRequest>> PostLeaveRequest(CreateLeaveRequest leaveRequestDto)
         {
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, leaveRequestDto.EmployeeId))
+            {
+                return Forbid();
+            }
+
             var leaveRequest = new LeaveRequest
             {
                 Id = Guid.NewGuid(),
@@ -135,6 +157,11 @@ namespace SophieHR.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> DeleteLeaveRequest(Guid id)
         {
+            if (!await _companyAccess.CanAccessLeaveRequestAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var leaveRequest = await _context.LeaveRequests.FindAsync(id);
             if (leaveRequest == null)
             {

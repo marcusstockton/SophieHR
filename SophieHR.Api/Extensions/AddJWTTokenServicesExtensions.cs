@@ -11,6 +11,12 @@ namespace SophieHR.Api.Extensions
             // Add Jwt Setings
             var bindJwtSettings = new JwtSettings();
             Configuration.Bind("JsonWebTokenKeys", bindJwtSettings);
+            if (string.IsNullOrWhiteSpace(bindJwtSettings.IssuerSigningKey)
+                || System.Text.Encoding.UTF8.GetByteCount(bindJwtSettings.IssuerSigningKey) < 32)
+            {
+                throw new InvalidOperationException("Configuration 'JsonWebTokenKeys:IssuerSigningKey' must be set to a secret of at least 32 bytes.");
+            }
+
             Services.AddSingleton(bindJwtSettings);
             Services.AddAuthentication(options =>
             {

@@ -17,13 +17,15 @@ namespace SophieHR.Api.Services
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole<Guid>> _roleManager;
         private readonly ILogger<EmployeeService> _logger;
+        private readonly IConfiguration _configuration;
 
-        public EmployeeService(ApplicationDbContext context, UserManager<ApplicationUser> userManager, RoleManager<IdentityRole<Guid>> roleManager, ILogger<EmployeeService> logger)
+        public EmployeeService(ApplicationDbContext context, UserManager<ApplicationUser> userManager, RoleManager<IdentityRole<Guid>> roleManager, ILogger<EmployeeService> logger, IConfiguration configuration)
         {
             _context = context;
             _userManager = userManager;
             _roleManager = roleManager;
             _logger = logger;
+            _configuration = configuration;
         }
 
         public async Task<EmployeeDetailDto> CreateEmployee(EmployeeCreateDto employeeDto, string role = "User")
@@ -46,10 +48,7 @@ namespace SophieHR.Api.Services
                 throw new ArgumentException("A manager ID is required for a user account.", nameof(employeeDto.ManagerId));
             }
 
-            if (employee.ManagerId.HasValue && !await _context.Employees.AnyAsync(x => x.Id == employee.ManagerId.Value))
-            {
-                throw new ArgumentException("The specified manager does not exist.", nameof(employeeDto.ManagerId));
-            }
+            await ValidateEmployeeAssignmentsAsync(employee.CompanyId, employee.ManagerId, employee.DepartmentId);
 
             var userRole = await _roleManager.FindByNameAsync(role);
             if (userRole == null)
@@ -57,11 +56,17 @@ namespace SophieHR.Api.Services
                 throw new ArgumentException("The requested role does not exist.", nameof(role));
             }
 
+            var initialPassword = _configuration["EmployeeAccounts:InitialPassword"];
+            if (string.IsNullOrWhiteSpace(initialPassword))
+            {
+                throw new InvalidOperationException("EmployeeAccounts:InitialPassword must be configured before creating employee accounts.");
+            }
+
             await using var transaction = _context.Database.IsRelational()
                 ? await _context.Database.BeginTransactionAsync()
                 : null;
 
-            var created = await _userManager.CreateAsync(employee, "P@55w0rd1");
+            var created = await _userManager.CreateAsync(employee, initialPassword);
             if (!created.Succeeded)
             {
                 throw new ArgumentException(string.Join("; ", created.Errors.Select(x => x.Description)));
@@ -207,6 +212,7 @@ namespace SophieHR.Api.Services
             }
 
             MapToExistingEmployee(employeeDto, originalEmployee);
+            await ValidateEmployeeAssignmentsAsync(originalEmployee.CompanyId, originalEmployee.ManagerId, originalEmployee.DepartmentId);
             _context.Employees.Update(originalEmployee);
 
             try
@@ -274,6 +280,33 @@ namespace SophieHR.Api.Services
         {
             _logger.LogInformation($"{nameof(GetRoles)} called.");
             return await _roleManager.Roles.Select(x => x.Name).ToListAsync();
+        }
+
+        private async Task ValidateEmployeeAssignmentsAsync(Guid companyId, Guid? managerId, Guid? departmentId)
+        {
+            if (managerId.HasValue)
+            {
+                var managerCompanyId = await _context.Employees
+                    .Where(x => x.Id == managerId.Value)
+                    .Select(x => (Guid?)x.CompanyId)
+                    .SingleOrDefaultAsync();
+                if (managerCompanyId != companyId)
+                {
+                    throw new ArgumentException("The specified manager must belong to the employee's company.", nameof(managerId));
+                }
+            }
+
+            if (departmentId.HasValue)
+            {
+                var departmentCompanyId = await _context.Departments
+                    .Where(x => x.Id == departmentId.Value)
+                    .Select(x => (Guid?)x.CompanyId)
+                    .SingleOrDefaultAsync();
+                if (departmentCompanyId != companyId)
+                {
+                    throw new ArgumentException("The specified department must belong to the employee's company.", nameof(departmentId));
+                }
+            }
         }
 
         // Helper Methods for Manual Mapping

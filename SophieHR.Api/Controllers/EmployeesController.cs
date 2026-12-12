@@ -32,13 +32,15 @@ namespace SophieHR.Api.Controllers
         private readonly ILogger<EmployeesController> _logger;
         private readonly IJobTitleService _jobTitleService;
         private readonly IDistributedCache _cache;
+        private readonly ICompanyAccessService _companyAccess;
 
-        public EmployeesController(IEmployeeService context, ILogger<EmployeesController> logger, IJobTitleService jobTitleService, IDistributedCache cache)
+        public EmployeesController(IEmployeeService context, ILogger<EmployeesController> logger, IJobTitleService jobTitleService, IDistributedCache cache, ICompanyAccessService companyAccess)
         {
             _context = context;
             _logger = logger;
             _jobTitleService = jobTitleService;
             _cache = cache;
+            _companyAccess = companyAccess;
         }
 
         // GET: api/Employees
@@ -48,6 +50,10 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<IEnumerable<EmployeeListDto>>> GetEmployeesForCompanyId(Guid companyId)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetEmployeesForCompanyId)} getting employees for company {companyId}");
+            if (!await _companyAccess.CanAccessCompanyAsync(User, companyId))
+            {
+                return Forbid();
+            }
 
             var cacheKey = $"employees-for-{companyId}";
             var cacheOptions = new DistributedCacheEntryOptions()
@@ -71,6 +77,11 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<IEnumerable<EmployeeListDto>>> GetManagersForCompanyId(Guid companyId)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetManagersForCompanyId)} Getting managers for company id {companyId}");
+            if (!await _companyAccess.CanAccessCompanyAsync(User, companyId))
+            {
+                return Forbid();
+            }
+
             // If user is a manager, just return them....
             if (User.IsInRole("Manager"))
             {
@@ -93,6 +104,10 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<IEnumerable<EmployeeListDto>>> GetEmployeesForManager(Guid managerId)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetEmployeesForManager)} Getting employees for manager id {managerId}");
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, managerId))
+            {
+                return Forbid();
+            }
 
             var cacheKey = $"employees-for-{managerId}";
             var cacheOptions = new DistributedCacheEntryOptions()
@@ -114,6 +129,11 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<EmployeeDetailDto>> GetEmployee(Guid id)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetEmployee)} Getting employees by id {id}");
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var employee = await _context.GetEmployeeById(id, User);
 
             if (employee == null)
@@ -132,6 +152,11 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<EmployeeAvatar>> UploadAvatar(Guid id, IFormFile avatar)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(UploadAvatar)} Uploading avatar for employee id {id}");
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, id))
+            {
+                return Forbid();
+            }
+
             if (avatar != null)
             {
                 var employeeAvatar = await _context.UploadAvatarToEmployee(id, avatar);
@@ -156,6 +181,11 @@ namespace SophieHR.Api.Controllers
             {
                 return Problem(detail: "Cannot update your own record", statusCode: StatusCodes.Status400BadRequest);
             }
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, id)
+                || (employeeDetail.CompanyId.HasValue && !await _companyAccess.CanAccessCompanyAsync(User, employeeDetail.CompanyId.Value)))
+            {
+                return Forbid();
+            }
 
             var employee = await _context.UpdateEmployee(employeeDetail);
             if (employee == null)
@@ -173,6 +203,10 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<EmployeeDetailDto>> CreateEmployee([FromBody] EmployeeCreateDto employeeDto, [FromQuery] string role = "User")
         {
             _logger.LogInformation("{Controller} creating employee account", nameof(EmployeesController));
+            if (!await _companyAccess.CanAccessCompanyAsync(User, employeeDto.CompanyId))
+            {
+                return Forbid();
+            }
 
             if (!RoleHierarchy.TryGetValue(role?.Trim() ?? string.Empty, out var targetRoleRank))
             {
@@ -247,8 +281,17 @@ namespace SophieHR.Api.Controllers
         public async Task<IActionResult> DeleteEmployee(Guid id)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(DeleteEmployee)} deleting employee {id}");
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, id))
+            {
+                return Forbid();
+            }
 
             var employee = await _context.GetEmployeeById(id, User);
+            if (employee == null)
+            {
+                return NotFound();
+            }
+
             await _context.DeleteEmployee(id);
 
             await _cache.RefreshAsync($"employees-for-{employee.CompanyId}"); // Refresh the cache for the company employees list

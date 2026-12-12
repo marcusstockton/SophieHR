@@ -15,11 +15,13 @@ namespace SophieHR.Api.Controllers
     public class DepartmentsController : ControllerBase
     {
         private readonly IDepartmentService _context;
+        private readonly ICompanyAccessService _companyAccess;
         private readonly ILogger<DepartmentsController> _logger;
 
-        public DepartmentsController(IDepartmentService context, ILogger<DepartmentsController> logger)
+        public DepartmentsController(IDepartmentService context, ICompanyAccessService companyAccess, ILogger<DepartmentsController> logger)
         {
             _context = context;
+            _companyAccess = companyAccess;
             _logger = logger;
         }
 
@@ -27,6 +29,10 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<IEnumerable<DepartmentDetailDto>>> GetDepartmentsByCompanyId(Guid companyId)
         {
             _logger.LogInformation($"{nameof(DepartmentsController)} > {nameof(GetDepartmentsByCompanyId)} getting Departments for company {companyId}");
+            if (!await _companyAccess.CanAccessCompanyAsync(User, companyId))
+            {
+                return Forbid();
+            }
 
             var departments = await _context.GetDepartmentsForCompanyId(companyId);
             var results = departments.Select(d => new DepartmentDetailDto
@@ -41,10 +47,15 @@ namespace SophieHR.Api.Controllers
         }
 
         // GET: api/Departments/5
-        [HttpGet("get-department-by-id/{id}"), Produces(typeof(ActionResult<DepartmentDetailDto>)), ProducesResponseType(StatusCodes.Status404NotFound)]
+        [HttpGet("get-department-by-id/{id}"), Authorize(Policy = "CompanyManagement"), Produces(typeof(ActionResult<DepartmentDetailDto>)), ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<ActionResult<DepartmentDetailDto>> GetDepartment(Guid id)
         {
             _logger.LogInformation($"{nameof(DepartmentsController)} > {nameof(GetDepartment)} getting Department by id {id}");
+            if (!await _companyAccess.CanAccessDepartmentAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var department = await _context.GetDepartmentById(id);
 
             if (department == null)
@@ -79,8 +90,14 @@ namespace SophieHR.Api.Controllers
                 _logger.LogError($"{nameof(DepartmentsController)} > {nameof(PutDepartment)} failed...Id's don't match");
                 //return BadRequest();
                 return Problem(detail: "ID's do not match. Check your inputs", statusCode: StatusCodes.Status400BadRequest);
-
             }
+
+            if (!await _companyAccess.CanAccessDepartmentAsync(User, id)
+                || !await _companyAccess.CanAccessCompanyAsync(User, departmentDetail.CompanyId))
+            {
+                return Forbid();
+            }
+
             var department = new Department
             {
                 Id = departmentDetail.Id,
@@ -101,6 +118,10 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<DepartmentDetailDto>> PostDepartment(DepartmentCreateDto departmentCreateDto)
         {
             _logger.LogInformation($"{nameof(DepartmentsController)} > {nameof(PostDepartment)} creating Department {departmentCreateDto.Name} against companyid {departmentCreateDto.CompanyId}");
+            if (!await _companyAccess.CanAccessCompanyAsync(User, departmentCreateDto.CompanyId))
+            {
+                return Forbid();
+            }
 
             var department = new Department
             {
@@ -125,6 +146,10 @@ namespace SophieHR.Api.Controllers
         public async Task<IActionResult> DeleteDepartment(Guid id)
         {
             _logger.LogInformation($"{nameof(DepartmentsController)} > {nameof(DeleteDepartment)} deleting Department id {id}");
+            if (!await _companyAccess.CanAccessDepartmentAsync(User, id))
+            {
+                return Forbid();
+            }
 
             await _context.DeleteDepartment(id);
 

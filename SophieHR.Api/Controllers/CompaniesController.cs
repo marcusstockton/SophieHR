@@ -20,14 +20,16 @@ namespace SophieHR.Api.Controllers
         private readonly ILogger<CompaniesController> _logger;
         private readonly ICompanyService _companyService;
         private readonly IEmployeeService _employeeService;
+        private readonly ICompanyAccessService _companyAccess;
         private readonly IDistributedCache _cache;
         private readonly IHttpContextAccessor _httpContextAccessor;
 
-        public CompaniesController(ILogger<CompaniesController> logger, ICompanyService companyService, IEmployeeService employeeService, IDistributedCache cache, IHttpContextAccessor httpContextAccessor)
+        public CompaniesController(ILogger<CompaniesController> logger, ICompanyService companyService, IEmployeeService employeeService, ICompanyAccessService companyAccess, IDistributedCache cache, IHttpContextAccessor httpContextAccessor)
         {
             _logger = logger;
             _companyService = companyService;
             _employeeService = employeeService;
+            _companyAccess = companyAccess;
             _cache = cache;
             _httpContextAccessor = httpContextAccessor;
         }
@@ -57,14 +59,16 @@ namespace SophieHR.Api.Controllers
             _logger.LogInformation($"{nameof(CompaniesController)} Getting company names");
 
             var userId = _httpContextAccessor.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var isGlobalAdmin = _companyAccess.IsGlobalAdmin(User);
             var cacheKey = $"companyNames-{userId}";
             var cacheOptions = new DistributedCacheEntryOptions()
                 .SetAbsoluteExpiration(TimeSpan.FromMinutes(20))
                 .SetSlidingExpiration(TimeSpan.FromMinutes(2));
 
-            var companyNames = await _cache.GetOrSetAsync(cacheKey, async () => {
+            var companyNames = await _cache.GetOrSetAsync(cacheKey, async () =>
+            {
                 _logger.LogInformation($"Cache miss. Fetching data for key: {cacheKey} from database.");
-                return await _companyService.GetCompanyNamesAsync(User.Identity.Name, (User.IsInRole("Manager") || User.IsInRole("CompanyAdmin")));
+                return await _companyService.GetCompanyNamesAsync(User.Identity.Name, !isGlobalAdmin);
             }, cacheOptions);
 
 
@@ -75,6 +79,10 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<IEnumerable<ManagerSelectDto>>> GetManagersForSelect(Guid companyId)
         {
             _logger.LogInformation("{Controller} Getting managers for company {CompanyId}", nameof(CompaniesController), companyId);
+            if (!await _companyAccess.CanAccessCompanyAsync(User, companyId))
+            {
+                return Forbid();
+            }
 
             var managers = await _employeeService.GetManagersForCompanyId(companyId);
             var results = managers.Select(manager => new ManagerSelectDto
@@ -91,6 +99,10 @@ namespace SophieHR.Api.Controllers
         public async Task<ActionResult<CompanyDetailDto>> GetCompany(Guid id)
         {
             _logger.LogInformation($"{nameof(CompaniesController)} Getting company with id {id}");
+            if (!await _companyAccess.CanAccessCompanyAsync(User, id))
+            {
+                return Forbid();
+            }
 
             var cacheKey = $"company:{id}";
             var company = await _cache.GetOrSetAsync(cacheKey,
@@ -120,6 +132,11 @@ namespace SophieHR.Api.Controllers
         public async Task<IActionResult> UploadLogo(Guid id, IFormFile logo)
         {
             _logger.LogInformation($"{nameof(CompaniesController)} Uploading logo for company with id {id}");
+            if (!await _companyAccess.CanAccessCompanyAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var response = await _companyService.UploadLogoForCompanyAsync(id, logo);
             if (response.IsSuccessStatusCode)
             {
@@ -143,6 +160,11 @@ namespace SophieHR.Api.Controllers
         public async Task<IActionResult> PutCompany(Guid id, CompanyDetailNoLogo companyDetail)
         {
             _logger.LogInformation($"{nameof(CompaniesController)} Updating company with id {id}");
+            if (!await _companyAccess.CanAccessCompanyAsync(User, id))
+            {
+                return Forbid();
+            }
+
             await _cache.RemoveAsync("companies");
             await _cache.RemoveAsync("companyNames");
             await _cache.RemoveAsync($"company:{id}");
@@ -267,6 +289,11 @@ namespace SophieHR.Api.Controllers
         [ProducesResponseType(typeof(List<CompanyEmployeeCount>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetCompanyEmployeeCountByMonth(Guid companyId)
         {
+            if (!await _companyAccess.CanAccessCompanyAsync(User, companyId))
+            {
+                return Forbid();
+            }
+
             var result = await _cache.GetOrSetAsync($"employee_count_{companyId}",
             async () =>
             {

@@ -33,6 +33,7 @@ builder.Services.TryAddTransient<IEmailSender, EmailService>();
 builder.Services.TryAddScoped<ICompanyService, CompanyService>();
 builder.Services.TryAddScoped<IDepartmentService, DepartmentService>();
 builder.Services.TryAddScoped<IEmployeeService, EmployeeService>();
+builder.Services.TryAddScoped<ICompanyAccessService, CompanyAccessService>();
 builder.Services.TryAddScoped<IJobTitleService, JobTitleServiceCache>();
 
 builder.Services.AddMemoryCache();
@@ -89,7 +90,43 @@ builder.Services.AddAuthorization(options =>
 var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(defaultConnection))
 {
-    throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured. Set the ConnectionStrings__DefaultConnection environment variable or provide it in configuration.");
+    throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured. Set ConnectionStrings__DefaultConnection through user-secrets or an environment variable.");
+}
+
+if (!builder.Environment.IsDevelopment())
+{
+    var requiredSettings = new[]
+    {
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_USER",
+        "SMTP_PASS",
+        "SMTP_FROM",
+        "EmployeeAccounts:InitialPassword"
+    };
+    var missingSettings = requiredSettings
+        .Where(key => string.IsNullOrWhiteSpace(builder.Configuration[key]))
+        .ToArray();
+    if (missingSettings.Length > 0)
+    {
+        throw new InvalidOperationException($"Required production configuration is missing: {string.Join(", ", missingSettings)}.");
+    }
+
+    if (!int.TryParse(builder.Configuration["SMTP_PORT"], out var smtpPort) || smtpPort is < 1 or > 65535)
+    {
+        throw new InvalidOperationException("SMTP_PORT must be a valid TCP port.");
+    }
+
+    if (!bool.TryParse(builder.Configuration["SMTP_USE_SSL"], out var smtpUseSsl) || !smtpUseSsl)
+    {
+        throw new InvalidOperationException("SMTP_USE_SSL must be set to true outside Development.");
+    }
+}
+
+if (builder.Configuration.GetValue<bool>("ReseedDummyData")
+    && string.IsNullOrWhiteSpace(builder.Configuration["SeededUsersPassword"]))
+{
+    throw new InvalidOperationException("SeededUsersPassword must be configured when ReseedDummyData is enabled.");
 }
 
 // Diagnostic: parse host(s) from the connection string and verify DNS resolution early with clear logging.

@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SophieHR.Api.Data;
+using SophieHR.Api.Interfaces;
 using SophieHR.Api.Models;
 
 namespace SophieHR.Api.Controllers
@@ -14,16 +15,23 @@ namespace SophieHR.Api.Controllers
     public class CompanyConfigController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
+        private readonly ICompanyAccessService _companyAccess;
 
-        public CompanyConfigController(ApplicationDbContext context)
+        public CompanyConfigController(ApplicationDbContext context, ICompanyAccessService companyAccess)
         {
             _context = context;
+            _companyAccess = companyAccess;
         }
 
         // GET: api/CompanyConfig/5
         [HttpGet("{id}")]
         public async Task<ActionResult<CompanyConfig>> GetCompanyConfig(Guid id)
         {
+            if (!await _companyAccess.CanAccessCompanyAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var companyConfig = await _context.CompanyConfigs.Where(c=>c.CompanyId == id).FirstOrDefaultAsync();
 
             if (companyConfig == null)
@@ -43,7 +51,11 @@ namespace SophieHR.Api.Controllers
             if (id != companyConfig.Id)
             {
                 return Problem(detail: "ID's do not match. Check your inputs", statusCode: StatusCodes.Status400BadRequest);
-
+            }
+            if (!await _companyAccess.CanAccessCompanyConfigAsync(User, id)
+                || !await _companyAccess.CanAccessCompanyAsync(User, companyConfig.CompanyId))
+            {
+                return Forbid();
             }
 
             _context.Entry(companyConfig).State = EntityState.Modified;
@@ -73,6 +85,11 @@ namespace SophieHR.Api.Controllers
         [HttpPost]
         public async Task<ActionResult<CompanyConfig>> PostCompanyConfig(CompanyConfig companyConfig)
         {
+            if (!await _companyAccess.CanAccessCompanyAsync(User, companyConfig.CompanyId))
+            {
+                return Forbid();
+            }
+
             _context.CompanyConfigs.Add(companyConfig);
             await _context.SaveChangesAsync();
 
@@ -83,6 +100,11 @@ namespace SophieHR.Api.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteCompanyConfig(Guid id)
         {
+            if (!await _companyAccess.CanAccessCompanyConfigAsync(User, id))
+            {
+                return Forbid();
+            }
+
             var companyConfig = await _context.CompanyConfigs.FindAsync(id);
             if (companyConfig == null)
             {
