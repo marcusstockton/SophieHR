@@ -6,6 +6,7 @@
         public string UserName { get; set; }
         public TimeSpan ExpiryTime { get; set; }
         public string RefreshToken { get; set; }
+        public DateTime RefreshTokenExpiresAt { get; set; }
         public Guid Id { get; set; }
         public string Email { get; set; }
         public DateTime ExpiredTime { get; set; }

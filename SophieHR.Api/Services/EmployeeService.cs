@@ -26,57 +26,59 @@ namespace SophieHR.Api.Services
             _logger = logger;
         }
 
-        public async Task<EmployeeDetailDto> CreateEmployee(EmployeeCreateDto employeeDto, EmployeeDetailDto? manager = null, string role = "User")
+        public async Task<EmployeeDetailDto> CreateEmployee(EmployeeCreateDto employeeDto, string role = "User")
         {
-            _logger.LogInformation($"{nameof(CreateEmployee)} called.");
+            _logger.LogInformation("{Service} called", nameof(CreateEmployee));
+
             var employee = MapToEmployee(employeeDto);
-            if (!_context.Employees.Select(x => x.WorkEmailAddress).Any(x => x == employee.WorkEmailAddress))
-            {
-                if (string.IsNullOrEmpty(employeeDto.ManagerId) && role == "User")
-                {
-                    throw new ArgumentNullException("ManagerId", "A valid managerId is required");
-                }
-                employee.Email = employeeDto.WorkEmailAddress;
-                employee.UserName = employeeDto.Username;
-                if (!string.IsNullOrEmpty(employeeDto.ManagerId))
-                {
-                    employee.ManagerId = Guid.Parse(employeeDto.ManagerId);
-                }
-                
-                try
-                {
-                    var address = MapToEmployeeAddress(employeeDto.Address);
-                    var addressSaved = await _context.EmployeeAddresses.AddAsync(address);
-                    employee.AddressId = address.Id;
-                    var created = await _userManager.CreateAsync(employee, "P@55w0rd1");
-                    if (!created.Succeeded)
-                    {
-                        foreach (var item in created.Errors)
-                        {
-                            _logger.LogError($"{nameof(CreateEmployee)} failed to create the user. {item.Code}:- {item.Description}");
-                        }
+            employee.Email = employeeDto.WorkEmailAddress;
+            employee.UserName = employeeDto.Username;
 
-                        throw new ArgumentException(created.Errors.Select(x => x.Description).ToArray().ToString());
-                    }
-                    var userrole = await _roleManager.FindByNameAsync(role);
-                    if (userrole != null)
-                    {
-                        IdentityResult roleResult = await _userManager.AddToRoleAsync(employee, userrole.Name);
-                    }
-
-                    await _context.SaveChangesAsync();
-                    return MapToEmployeeDetailDto(employee);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Unable to save the user");
-                    throw;
-                }
-            }
-            else
+            if (await _context.Employees.AnyAsync(x => x.WorkEmailAddress == employee.WorkEmailAddress))
             {
-                throw new ArgumentException("Employee already exists with this email adress");
+                throw new ArgumentException("An employee already exists with this work email address.", nameof(employeeDto.WorkEmailAddress));
             }
+
+            employee.Address = MapToEmployeeAddress(employeeDto.Address);
+
+            if (role.Equals("User", StringComparison.OrdinalIgnoreCase) && !employee.ManagerId.HasValue)
+            {
+                throw new ArgumentException("A manager ID is required for a user account.", nameof(employeeDto.ManagerId));
+            }
+
+            if (employee.ManagerId.HasValue && !await _context.Employees.AnyAsync(x => x.Id == employee.ManagerId.Value))
+            {
+                throw new ArgumentException("The specified manager does not exist.", nameof(employeeDto.ManagerId));
+            }
+
+            var userRole = await _roleManager.FindByNameAsync(role);
+            if (userRole == null)
+            {
+                throw new ArgumentException("The requested role does not exist.", nameof(role));
+            }
+
+            await using var transaction = _context.Database.IsRelational()
+                ? await _context.Database.BeginTransactionAsync()
+                : null;
+
+            var created = await _userManager.CreateAsync(employee, "P@55w0rd1");
+            if (!created.Succeeded)
+            {
+                throw new ArgumentException(string.Join("; ", created.Errors.Select(x => x.Description)));
+            }
+
+            var roleResult = await _userManager.AddToRoleAsync(employee, userRole.Name);
+            if (!roleResult.Succeeded)
+            {
+                throw new ArgumentException(string.Join("; ", roleResult.Errors.Select(x => x.Description)));
+            }
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync();
+            }
+
+            return MapToEmployeeDetailDto(employee);
         }
 
         public async Task DeleteEmployee(Guid employeeId)
@@ -108,7 +110,7 @@ namespace SophieHR.Api.Services
                     user.IsInRole("User") ? x.UserName == user.Identity.Name
                     : x.Id == employeeId);
 
-            return MapToEmployeeDetailDto(employee);
+            return employee == null ? null : MapToEmployeeDetailDto(employee);
         }
 
         public async Task<EmployeeDetailDto> GetEmployeeByUsername(string username)
@@ -132,6 +134,7 @@ namespace SophieHR.Api.Services
             _logger.LogInformation($"{nameof(GetEmployeesForCompanyId)} called.");
             var employeeList = await _context.Employees
                 .Include(x => x.Department)
+                .Include(x => x.Address)
                 .Where(x => x.CompanyId == companyId)
                 .AsNoTracking()
                 .ToListAsync();
@@ -180,6 +183,8 @@ namespace SophieHR.Api.Services
 
             var managerList = await managers
                 .Where(x => userroles.Contains(x.Id))
+                .Include(x => x.Department)
+                .Include(x => x.Address)
                 .ToListAsync();
 
             return managerList.Select(MapToEmployeeListDto).ToList();
@@ -325,7 +330,12 @@ namespace SophieHR.Api.Services
                 //Address = employee.Address,
                 CompanyId = employee.CompanyId,
                 DateOfBirth = employee.DateOfBirth,
-                //DepartmentId = employee.DepartmentId,
+                DepartmentId = employee.DepartmentId,
+                Department = employee.Department == null ? null : new Models.DTOs.Department.DepartmentIdNameDto
+                {
+                    Id = employee.Department.Id,
+                    Name = employee.Department.Name
+                },
                 JobTitle = employee.JobTitle,
                 //PersonalEmailAddress = employee.PersonalEmailAddress,
                 //PersonalMobileNumber = employee.PersonalMobileNumber,

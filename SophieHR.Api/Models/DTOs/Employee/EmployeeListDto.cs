@@ -24,10 +24,10 @@ namespace SophieHR.Api.Models.DTOs.Employee
         public double HolidayAllowance { get; set; }
         public DateTime DateOfBirth { get; set; }
         public DateTime StartOfEmployment { get; set; }
-        public EmployeeAddress Address { get; set; }
-        public Guid DepartmentId { get; set; }
+        public EmployeeAddress? Address { get; set; }
+        public Guid? DepartmentId { get; set; }
         public Guid CompanyId { get; set; }
-        public DepartmentIdNameDto Department { get; set; }
+        public DepartmentIdNameDto? Department { get; set; }
         public CompanyIdNameDto Company { get; set; }
     }
 }

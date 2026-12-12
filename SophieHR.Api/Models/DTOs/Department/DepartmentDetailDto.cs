@@ -7,5 +7,6 @@
         public DateTime UpdatedDate { get; set; }
         public string Name { get; set; }
         public Guid CompanyId { get; set; }
+        public List<Guid> ManagerIds { get; set; } = new();
     }
 }

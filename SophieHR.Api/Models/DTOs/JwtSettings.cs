@@ -16,5 +16,9 @@
         public bool RequireExpirationTime { get; set; }
 
         public bool ValidateLifetime { get; set; } = true;
+
+        public int AccessTokenLifetimeMinutes { get; set; } = 15;
+
+        public int RefreshTokenLifetimeDays { get; set; } = 30;
     }
 }

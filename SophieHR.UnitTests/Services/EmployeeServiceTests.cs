@@ -114,15 +114,17 @@ namespace SophieHR.UnitTests.Services
                 Address = new AddressCreateDto { Line1 = "Line 1", Line2 = "Line 2", Postcode = "EX11EX" },
                 Title = Title.Mr.ToString(),
                 Gender = Gender.Male.ToString(),
-                ManagerId = Guid.NewGuid().ToString(),
-                CompanyId = Guid.NewGuid(),
+                ManagerId = _employeeId1.ToString(),
+                CompanyId = _companyId1,
             };
 
             _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), "P@55w0rd1")).ReturnsAsync(IdentityResult.Success);
+            _userManagerMock.Setup(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), "Manager")).ReturnsAsync(IdentityResult.Success);
+            _roleManagerMock.Setup(x => x.FindByNameAsync("Manager")).ReturnsAsync(new IdentityRole<Guid> { Name = "Manager" });
 
             _service = new EmployeeService(_context, _userManagerMock.Object, _roleManagerMock.Object, _loggerMock.Object);
             // Act
-            var result = await _service.CreateEmployee(employeeDto, null, "Manager");
+            var result = await _service.CreateEmployee(employeeDto, "Manager");
 
             // Assert
             Assert.IsNotNull(result);

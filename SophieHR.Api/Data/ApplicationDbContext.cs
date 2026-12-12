@@ -34,9 +34,20 @@ namespace SophieHR.Api.Data
         public DbSet<EmployeeAvatar> EmployeeAvatars { get; set; }
         public DbSet<Note> Notes { get; set; }
         public DbSet<LeaveRequest> LeaveRequests { get; set; }
+        public DbSet<RefreshToken> RefreshTokens { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
+            builder.Entity<RefreshToken>(b =>
+            {
+                b.Property(x => x.TokenHash).IsRequired().HasMaxLength(64);
+                b.Property(x => x.ReplacedByTokenHash).HasMaxLength(64);
+                b.Property(x => x.ConcurrencyStamp).IsConcurrencyToken();
+                b.HasIndex(x => x.TokenHash).IsUnique();
+                b.HasIndex(x => new { x.UserId, x.FamilyId });
+                b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+
             builder.Entity<CompanyConfig>(b =>
             {
                 b.HasOne(x => x.Company).WithOne(x => x.CompanyConfig).HasForeignKey<CompanyConfig>(x => x.CompanyId);
@@ -83,7 +94,19 @@ namespace SophieHR.Api.Data
                 b.Property(x => x.CompanyId).IsRequired();
                 b.Property(x => x.Name).IsRequired().HasMaxLength(100);
                 b.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(x => x.Managers)
+                    .WithMany(x => x.ManagedDepartments)
+                    .UsingEntity<Dictionary<string, object>>(
+                        "DepartmentManagers",
+                        right => right.HasOne<Employee>().WithMany().HasForeignKey("ManagerId").OnDelete(DeleteBehavior.Cascade),
+                        left => left.HasOne<Department>().WithMany().HasForeignKey("DepartmentId").OnDelete(DeleteBehavior.Cascade),
+                        join =>
+                        {
+                            join.HasKey("DepartmentId", "ManagerId");
+                            join.ToTable("DepartmentManagers");
+                        });
                 b.HasIndex(nameof(Department.Id), nameof(Department.Name));
+                b.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique();
             });
 
             builder.Entity<EmployeeAvatar>(b =>

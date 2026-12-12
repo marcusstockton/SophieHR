@@ -19,13 +19,15 @@ namespace SophieHR.Api.Controllers
     {
         private readonly ILogger<CompaniesController> _logger;
         private readonly ICompanyService _companyService;
+        private readonly IEmployeeService _employeeService;
         private readonly IDistributedCache _cache;
         private readonly IHttpContextAccessor _httpContextAccessor;
 
-        public CompaniesController(ILogger<CompaniesController> logger, ICompanyService companyService, IDistributedCache cache, IHttpContextAccessor httpContextAccessor)
+        public CompaniesController(ILogger<CompaniesController> logger, ICompanyService companyService, IEmployeeService employeeService, IDistributedCache cache, IHttpContextAccessor httpContextAccessor)
         {
             _logger = logger;
             _companyService = companyService;
+            _employeeService = employeeService;
             _cache = cache;
             _httpContextAccessor = httpContextAccessor;
         }
@@ -67,6 +69,21 @@ namespace SophieHR.Api.Controllers
 
 
             return Ok(companyNames);
+        }
+
+        [HttpGet("GetManagersForSelect/{companyId}"), Authorize(Policy = "CompanyManagement"), Produces(typeof(IEnumerable<ManagerSelectDto>))]
+        public async Task<ActionResult<IEnumerable<ManagerSelectDto>>> GetManagersForSelect(Guid companyId)
+        {
+            _logger.LogInformation("{Controller} Getting managers for company {CompanyId}", nameof(CompaniesController), companyId);
+
+            var managers = await _employeeService.GetManagersForCompanyId(companyId);
+            var results = managers.Select(manager => new ManagerSelectDto
+            {
+                ManagerId = manager.Id,
+                Name = $"{manager.FirstName} {manager.LastName}".Trim()
+            });
+
+            return Ok(results);
         }
 
         // GET: api/Companies/5

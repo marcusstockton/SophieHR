@@ -121,5 +121,38 @@ namespace SophieHR.Api.Services.Tests
             var updatedDept = await _service.UpdateDepartment(dept.Id, dept);
             Assert.AreEqual("Sales & Aftersales", updatedDept.Name);
         }
+
+        [TestMethod()]
+        public async Task DepartmentManagersCanBeAssignedAndUpdatedAsync()
+        {
+            var managers = new[]
+            {
+                new Employee { Id = Guid.NewGuid(), CompanyId = CompanyID_1, WorkEmailAddress = "manager1@example.com" },
+                new Employee { Id = Guid.NewGuid(), CompanyId = CompanyID_1, WorkEmailAddress = "manager2@example.com" }
+            };
+            await _context.Employees.AddRangeAsync(managers);
+            await _context.SaveChangesAsync();
+
+            var department = await _service.CreateDepartment(new Department
+            {
+                Name = "Managed Department",
+                CompanyId = CompanyID_1,
+                Managers = managers.ToList()
+            });
+
+            Assert.AreEqual(2, department.Managers.Count);
+            CollectionAssert.AreEquivalent(managers.Select(x => x.Id).ToList(), department.Managers.Select(x => x.Id).ToList());
+
+            var updated = await _service.UpdateDepartment(department.Id, new Department
+            {
+                Id = department.Id,
+                Name = department.Name,
+                CompanyId = department.CompanyId,
+                Managers = new List<Employee> { managers[0] }
+            });
+
+            Assert.AreEqual(1, updated.Managers.Count);
+            Assert.AreEqual(managers[0].Id, updated.Managers.Single().Id);
+        }
     }
 }

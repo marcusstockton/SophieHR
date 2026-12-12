@@ -299,6 +299,50 @@ namespace SophieHR.Api.Migrations
                     b.UseTphMappingStrategy();
                 });
 
+            modelBuilder.Entity("SophieHR.Api.Models.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReplacedByTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "FamilyId");
+
+                    b.ToTable("RefreshTokens");
+                });
+
             modelBuilder.Entity("SophieHR.Api.Models.Company", b =>
                 {
                     b.Property<Guid>("Id")
@@ -361,6 +405,21 @@ namespace SophieHR.Api.Migrations
                     b.ToTable("CompanyConfigs");
                 });
 
+            modelBuilder.Entity("DepartmentManagers", b =>
+                {
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ManagerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("DepartmentId", "ManagerId");
+
+                    b.HasIndex("ManagerId");
+
+                    b.ToTable("DepartmentManagers");
+                });
+
             modelBuilder.Entity("SophieHR.Api.Models.Department", b =>
                 {
                     b.Property<Guid>("Id")
@@ -386,6 +445,9 @@ namespace SophieHR.Api.Migrations
                     b.HasIndex("CompanyId");
 
                     b.HasIndex("Id", "Name");
+
+                    b.HasIndex("CompanyId", "Name")
+                        .IsUnique();
 
                     b.ToTable("Departments");
                 });
@@ -652,6 +714,17 @@ namespace SophieHR.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SophieHR.Api.Models.RefreshToken", b =>
+                {
+                    b.HasOne("SophieHR.Api.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("SophieHR.Api.Models.Company", b =>
                 {
                     b.HasOne("SophieHR.Api.Models.CompanyAddress", "Address")
@@ -672,6 +745,21 @@ namespace SophieHR.Api.Migrations
                     b.Navigation("Company");
                 });
 
+            modelBuilder.Entity("DepartmentManagers", b =>
+                {
+                    b.HasOne("SophieHR.Api.Models.Department", null)
+                        .WithMany("Managers")
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SophieHR.Api.Models.Employee", null)
+                        .WithMany("ManagedDepartments")
+                        .HasForeignKey("ManagerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SophieHR.Api.Models.Department", b =>
                 {
                     b.HasOne("SophieHR.Api.Models.Company", "Company")
@@ -681,6 +769,8 @@ namespace SophieHR.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Company");
+
+                    b.Navigation("Managers");
                 });
 
             modelBuilder.Entity("SophieHR.Api.Models.EmployeeAvatar", b =>
@@ -734,6 +824,8 @@ namespace SophieHR.Api.Migrations
                     b.Navigation("Department");
 
                     b.Navigation("Manager");
+
+                    b.Navigation("ManagedDepartments");
                 });
 
             modelBuilder.Entity("SophieHR.Api.Models.Company", b =>
