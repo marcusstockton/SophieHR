@@ -26,6 +26,8 @@ namespace SophieHR.UnitTests.Services
         private Guid _employeeId2 = Guid.NewGuid();
         private Guid _companyId1 = Guid.NewGuid();
         private Guid _companyId2 = Guid.NewGuid();
+        private Guid _departmentId1 = Guid.NewGuid();
+        private Guid _departmentId2 = Guid.NewGuid();
 
         [TestInitialize]
         public async Task TestInitialize()
@@ -51,6 +53,9 @@ namespace SophieHR.UnitTests.Services
             };
 
             await _context.Employees.AddRangeAsync(employeeList);
+            await _context.Departments.AddRangeAsync(
+                new Department { Id = _departmentId1, CompanyId = _companyId1, Name = "Department One" },
+                new Department { Id = _departmentId2, CompanyId = _companyId2, Name = "Department Two" });
             try
             {
                 await _context.SaveChangesAsync();
@@ -138,6 +143,45 @@ namespace SophieHR.UnitTests.Services
                 ["EmployeeAccounts:InitialPassword"] = "TestOnly-Password-123!"
             })
             .Build();
+
+        [TestMethod]
+        public async Task CreateEmployee_RejectsManagerFromAnotherCompanyBeforeCreatingAccount()
+        {
+            var employeeDto = CreateEmployeeDto("new-manager-check@test.com");
+            employeeDto.ManagerId = _employeeId2.ToString();
+
+            var exception = await Assert.ThrowsAsync<ArgumentException>(() => _service.CreateEmployee(employeeDto, "Manager"));
+
+            Assert.AreEqual("managerId", exception.ParamName);
+            _userManagerMock.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [TestMethod]
+        public async Task CreateEmployee_RejectsDepartmentFromAnotherCompanyBeforeCreatingAccount()
+        {
+            var employeeDto = CreateEmployeeDto("new-department-check@test.com");
+            employeeDto.ManagerId = _employeeId1.ToString();
+            employeeDto.DepartmentId = _departmentId2;
+
+            var exception = await Assert.ThrowsAsync<ArgumentException>(() => _service.CreateEmployee(employeeDto, "Manager"));
+
+            Assert.AreEqual("departmentId", exception.ParamName);
+            _userManagerMock.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+        }
+
+        private EmployeeCreateDto CreateEmployeeDto(string email) => new()
+        {
+            Username = email,
+            FirstName = "New",
+            LastName = "Employee",
+            WorkEmailAddress = email,
+            Title = Title.Mr.ToString(),
+            Gender = Gender.Male.ToString(),
+            Address = new AddressCreateDto { Line1 = "1 Test Street", Postcode = "EX11EX" },
+            ManagerId = _employeeId1.ToString(),
+            CompanyId = _companyId1,
+            JobTitle = "Tester"
+        };
 
         [TestMethod]
         public async Task DeleteEmployee_StateUnderTest_ExpectedBehavior()
