@@ -1,9 +1,13 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SophieHR.Api.Data;
+using SophieHR.Api.Hubs;
 using SophieHR.Api.Interfaces;
 using SophieHR.Api.Models;
 using SophieHR.Api.Models.DTOs.LeaveRequest;
+using SophieHR.Api.Services;
+using System.Security.Claims;
 
 namespace SophieHR.Api.Controllers
 {
@@ -13,14 +17,35 @@ namespace SophieHR.Api.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly ICompanyAccessService _companyAccess;
+        private readonly IHubContext<LeaveRequestsHub> _leaveRequestsHub;
+        private readonly HolidayBalanceService _holidayBalanceService;
 
-        public LeaveRequestsController(ApplicationDbContext context, ICompanyAccessService companyAccess)
+        public LeaveRequestsController(
+            ApplicationDbContext context,
+            ICompanyAccessService companyAccess,
+            IHubContext<LeaveRequestsHub> leaveRequestsHub,
+            HolidayBalanceService holidayBalanceService)
         {
             _context = context;
             _companyAccess = companyAccess;
+            _leaveRequestsHub = leaveRequestsHub;
+            _holidayBalanceService = holidayBalanceService;
+        }
+
+        [HttpGet("GetHolidayBalanceForEmployee/{employeeId}")]
+        public async Task<ActionResult<HolidayBalanceDto>> GetHolidayBalanceForEmployee(Guid employeeId)
+        {
+            if (!await _companyAccess.CanAccessEmployeeAsync(User, employeeId))
+            {
+                return Forbid();
+            }
+
+            var balance = await _holidayBalanceService.GetBalanceAsync(employeeId, DateOnly.FromDateTime(DateTime.UtcNow));
+            return Ok(balance);
         }
 
         [HttpGet("GetLeaveTypes")]
+
         public ActionResult<Dictionary<int, string>> GetLeaveTypes()
         {
             var dict = new Dictionary<int, string>();
@@ -75,16 +100,67 @@ namespace SophieHR.Api.Controllers
         {
             if (id != leaveRequest.Id)
             {
-                //return BadRequest();
                 return Problem(statusCode: StatusCodes.Status400BadRequest);
             }
-            if (!await _companyAccess.CanAccessLeaveRequestAsync(User, id)
-                || !await _companyAccess.CanAccessEmployeeAsync(User, leaveRequest.EmployeeId))
+            if (!await _companyAccess.CanAccessLeaveRequestAsync(User, id))
             {
                 return Forbid();
             }
 
-            _context.Entry(leaveRequest).State = EntityState.Modified;
+            var existing = await _context.LeaveRequests.FindAsync(id);
+            if (existing == null)
+            {
+                return Problem(statusCode: StatusCodes.Status404NotFound);
+            }
+            if (existing.EmployeeId != leaveRequest.EmployeeId
+                || !await _companyAccess.CanAccessEmployeeAsync(User, existing.EmployeeId))
+            {
+                return Forbid();
+            }
+
+            var validationError = ValidateLeaveRequest(leaveRequest);
+            if (validationError != null)
+            {
+                return Problem(detail: validationError, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var approvalChanged = existing.Approved != leaveRequest.Approved;
+            var leaveDetailsChanged = existing.StartDate != leaveRequest.StartDate
+                || existing.EndDate != leaveRequest.EndDate
+                || existing.Hours != leaveRequest.Hours
+                || existing.NormalHoursPerDay != leaveRequest.NormalHoursPerDay
+                || existing.LeaveType != leaveRequest.LeaveType;
+            if ((approvalChanged || (existing.Approved && leaveDetailsChanged)) && !CanApproveLeaveRequests(User))
+            {
+                return Forbid();
+            }
+
+            var affectsHolidayBalance = existing.LeaveType == LeaveType.Holiday || leaveRequest.LeaveType == LeaveType.Holiday;
+            var balanceChanged = affectsHolidayBalance
+                && (approvalChanged || ((existing.Approved || leaveRequest.Approved) && leaveDetailsChanged));
+            Guid? approverId = null;
+            if (approvalChanged && leaveRequest.Approved)
+            {
+                if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedApproverId))
+                {
+                    return Forbid();
+                }
+
+                approverId = parsedApproverId;
+            }
+
+            existing.StartDate = leaveRequest.StartDate;
+            existing.EndDate = leaveRequest.EndDate;
+            existing.Hours = leaveRequest.Hours;
+            existing.NormalHoursPerDay = leaveRequest.NormalHoursPerDay;
+            existing.LeaveType = leaveRequest.LeaveType;
+            existing.Comments = leaveRequest.Comments;
+            existing.Approved = leaveRequest.Approved;
+
+            if (approvalChanged)
+            {
+                existing.ApprovedById = existing.Approved ? approverId : null;
+            }
 
             try
             {
@@ -94,15 +170,13 @@ namespace SophieHR.Api.Controllers
             {
                 if (!LeaveRequestExists(id))
                 {
-                    //return NotFound();
                     return Problem(statusCode: StatusCodes.Status404NotFound);
                 }
-                else
-                {
-                    throw;
-                }
+
+                throw;
             }
 
+            await NotifyManagersAsync(existing, "updated", balanceChanged);
             return NoContent();
         }
 
@@ -116,39 +190,42 @@ namespace SophieHR.Api.Controllers
                 return Forbid();
             }
 
+            if (leaveRequestDto.StartDate > leaveRequestDto.EndDate
+                || leaveRequestDto.Hours <= 0
+                || leaveRequestDto.NormalHoursPerDay <= 0
+                || !Enum.IsDefined(typeof(LeaveType), leaveRequestDto.LeaveType)
+                || (leaveRequestDto.Comments?.Length > 250))
+            {
+                return Problem(detail: "The leave request contains invalid dates, hours, leave type, or comments.", statusCode: StatusCodes.Status400BadRequest);
+            }
+
             var leaveRequest = new LeaveRequest
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = leaveRequestDto.EmployeeId,
                 StartDate = leaveRequestDto.StartDate,
                 EndDate = leaveRequestDto.EndDate,
-                LeaveType = (LeaveType)leaveRequestDto.LeaveType,
+                LeaveType = leaveRequestDto.LeaveType,
                 Approved = false,
                 NormalHoursPerDay = leaveRequestDto.NormalHoursPerDay,
                 Comments = leaveRequestDto.Comments,
                 Hours = leaveRequestDto.Hours,
             };
 
-            var existingLeave = _context.LeaveRequests.Where(x => x.EmployeeId == leaveRequest.EmployeeId && (x.StartDate == leaveRequestDto.StartDate || x.EndDate == leaveRequestDto.EndDate)).AsEnumerable();
-            if (existingLeave.Any())
+            var overlapsExistingLeave = await _context.LeaveRequests.AnyAsync(x =>
+                x.EmployeeId == leaveRequest.EmployeeId
+                && x.StartDate <= leaveRequest.EndDate
+                && x.EndDate >= leaveRequest.StartDate);
+            if (overlapsExistingLeave)
             {
-                //return BadRequest("A Leave Request already exists between these dates.");
                 return Problem(detail: "A Leave Request already exists between these dates.", statusCode: StatusCodes.Status400BadRequest);
-
             }
+
             _context.LeaveRequests.Add(leaveRequest);
-
-            //TODO: calcuate the time to take off of leave allowance:
-            // Things to consider...
-            /*
-             * Company year? - Jan - Jan? Financial Year?
-             * Don't allow employees to book past the current period
-             */
-            TimeSpan difference = leaveRequestDto.EndDate - leaveRequestDto.StartDate;
-           
             await _context.SaveChangesAsync();
+            await NotifyManagersAsync(leaveRequest, "submitted", false);
 
-            return Created();
+            return CreatedAtAction(nameof(GetLeaveRequest), new { id = leaveRequest.Id }, leaveRequest);
         }
 
         // DELETE: api/LeaveRequests/5
@@ -174,6 +251,96 @@ namespace SophieHR.Api.Controllers
             await _context.SaveChangesAsync();
 
             return NoContent();
+        }
+
+        private async Task NotifyManagersAsync(LeaveRequest leaveRequest, string changeType, bool notifyEmployee)
+        {
+            var employee = await _context.Employees
+                .AsNoTracking()
+                .Where(x => x.Id == leaveRequest.EmployeeId)
+                .Select(x => new
+                {
+                    x.Id,
+                    x.FirstName,
+                    x.LastName,
+                    x.ManagerId,
+                    x.DepartmentId
+                })
+                .SingleAsync();
+
+            var recipientIds = new HashSet<Guid>();
+            if (employee.ManagerId.HasValue)
+            {
+                recipientIds.Add(employee.ManagerId.Value);
+            }
+
+            if (employee.DepartmentId.HasValue)
+            {
+                var departmentManagerIds = await _context.Departments
+                    .Where(x => x.Id == employee.DepartmentId.Value)
+                    .SelectMany(x => x.Managers.Select(manager => manager.Id))
+                    .ToListAsync();
+                recipientIds.UnionWith(departmentManagerIds);
+            }
+
+            HolidayBalanceDto? holidayBalance = null;
+            if (notifyEmployee)
+            {
+                holidayBalance = await _holidayBalanceService.GetBalanceAsync(employee.Id, DateOnly.FromDateTime(DateTime.UtcNow));
+                recipientIds.Add(employee.Id);
+            }
+
+            if (recipientIds.Count == 0)
+            {
+                return;
+            }
+
+            var notification = new LeaveRequestNotificationDto
+            {
+                LeaveRequestId = leaveRequest.Id,
+                EmployeeId = employee.Id,
+                EmployeeName = $"{employee.FirstName} {employee.LastName}".Trim(),
+                StartDate = leaveRequest.StartDate,
+                EndDate = leaveRequest.EndDate,
+                Hours = leaveRequest.Hours,
+                NormalHoursPerDay = leaveRequest.NormalHoursPerDay,
+                Approved = leaveRequest.Approved,
+                LeaveType = leaveRequest.LeaveType,
+                ChangeType = changeType,
+                HolidayBalance = holidayBalance
+            };
+
+            await _leaveRequestsHub.Clients
+                .Users(recipientIds.Select(x => x.ToString()))
+                .SendAsync("LeaveRequestChanged", notification);
+        }
+
+        private static bool CanApproveLeaveRequests(System.Security.Claims.ClaimsPrincipal user) =>
+            user.IsInRole("Admin")
+            || user.IsInRole("CompanyAdmin")
+            || user.IsInRole("HRManager")
+            || user.IsInRole("Manager");
+
+        private static string? ValidateLeaveRequest(LeaveRequest leaveRequest)
+        {
+            if (leaveRequest.StartDate > leaveRequest.EndDate)
+            {
+                return "The leave request end date must be on or after its start date.";
+            }
+            if (leaveRequest.Hours <= 0 || leaveRequest.NormalHoursPerDay <= 0)
+            {
+                return "Leave hours and normal hours per day must be greater than zero.";
+            }
+            if (!Enum.IsDefined(typeof(LeaveType), leaveRequest.LeaveType))
+            {
+                return "The leave type is invalid.";
+            }
+            if (leaveRequest.Comments?.Length > 250)
+            {
+                return "Comments cannot exceed 250 characters.";
+            }
+
+            return null;
         }
 
         private bool LeaveRequestExists(Guid id)

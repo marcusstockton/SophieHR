@@ -6,7 +6,7 @@
         public virtual Company Company { get; set; }
         public int GdprRetentionPeriodInYears { get; set; }
         // DDMM format
-        private int _yearEnd;
+        private int _yearEnd = 3112;
         public int YearEnd
         {
             get => _yearEnd;
@@ -15,9 +15,9 @@
                 int day = value / 100; // Extract the day (first two digits)
                 int month = value % 100; // Extract the month (last two digits)
 
-                if (day < 1 || day > 31 || month < 1 || month > 12)
+                if (month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(2000, month))
                 {
-                    throw new ArgumentOutOfRangeException(nameof(YearEnd), "Year End must be in DDMM format with valid day and month.");
+                    throw new ArgumentOutOfRangeException(nameof(YearEnd), "Year End must be in DDMM format with a valid day and month.");
                 }
 
                 _yearEnd = value;
