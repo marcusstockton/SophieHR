@@ -81,7 +81,8 @@ namespace SophieHR.Api.Data
                     .RuleFor(x => x.Postcode, f => f.Address.ZipCode());
 
                 var companyConfigFaker = new Faker<CompanyConfig>("en_GB")
-                    .RuleFor(x => x.GdprRetentionPeriodInYears, f => f.Random.Number(1, 7));
+                    .RuleFor(x => x.GdprRetentionPeriodInYears, f => f.Random.Number(1, 7))
+                    .RuleFor(x => x.YearEnd, _ => 3112);
 
                 var companyFaker = new Faker<Company>("en_GB")
                     .RuleFor(x => x.Address, f => addressFaker.Generate(1).First())

@@ -13,6 +13,7 @@ using Serilog;
 using SophieHR.Api;
 using SophieHR.Api.Data;
 using SophieHR.Api.Extensions;
+using SophieHR.Api.Hubs;
 using SophieHR.Api.Interfaces;
 using SophieHR.Api.Models;
 using SophieHR.Api.Services;
@@ -35,6 +36,8 @@ builder.Services.TryAddScoped<IDepartmentService, DepartmentService>();
 builder.Services.TryAddScoped<IEmployeeService, EmployeeService>();
 builder.Services.TryAddScoped<ICompanyAccessService, CompanyAccessService>();
 builder.Services.TryAddScoped<IJobTitleService, JobTitleServiceCache>();
+builder.Services.AddScoped<HolidayBalanceService>();
+builder.Services.AddSignalR();
 
 builder.Services.AddMemoryCache();
 
@@ -73,7 +76,8 @@ builder.Services.AddCors(options =>
         .WithOrigins("http://localhost:4200")
         //.AllowAnyOrigin()
         .AllowAnyMethod()
-        .AllowAnyHeader());
+        .AllowAnyHeader()
+        .AllowCredentials());
 });
 
 builder.Services.AddAuthorization(options =>
@@ -263,6 +267,7 @@ app.UseResponseCompression();
 app.UseExceptionHandler();
 
 app.MapControllers();
+app.MapHub<LeaveRequestsHub>("/hubs/leave-requests");
 app.MapGet("/health/ready", async (HealthCheckService healthCheckService, CancellationToken cancellationToken) =>
 {
     var report = await healthCheckService.CheckHealthAsync(cancellationToken);

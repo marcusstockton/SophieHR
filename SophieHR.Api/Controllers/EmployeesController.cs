@@ -16,7 +16,7 @@ namespace SophieHR.Api.Controllers
     [ApiExplorerSettings(GroupName = "v1")]
     [Route("api/[controller]")]
     [ApiController]
-    [Authorize(Policy = "CompanyManagement")]
+    //[Authorize(Policy = "CompanyManagement")]
     public class EmployeesController : ControllerBase
     {
         private static readonly IReadOnlyDictionary<string, int> RoleHierarchy = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -125,7 +125,7 @@ namespace SophieHR.Api.Controllers
         // GET: api/Employees/5
         [HttpGet("get-by-id/{id}"), Authorize(Roles = "Admin, Manager, User, CompanyAdmin")]
         [Produces(typeof(EmployeeDetailDto)), ProducesResponseType(StatusCodes.Status404NotFound)]
-        [Authorize(Policy = "CompanyManagement")]
+        //[Authorize(Policy = "CompanyManagement")]
         public async Task<ActionResult<EmployeeDetailDto>> GetEmployee(Guid id)
         {
             _logger.LogInformation($"{nameof(EmployeesController)} > {nameof(GetEmployee)} Getting employees by id {id}");
